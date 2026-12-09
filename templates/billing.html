@@ -118,7 +118,7 @@
         <div id="cfbPanel" class="mt-2 hide">
           <div class="pay-option" style="padding:13px;background:var(--surface-2)">
             <div class="small" style="color:var(--ink-soft)">
-              After creating the bill you can <strong>Pay via CFB</strong> or <strong>generate a CFB QR code</strong>.
+              A CFB QR code is generated automatically when the bill opens. You can also use <strong>Pay via CFB</strong> to redirect the customer to the secure CFB page.
             </div>
             <div class="row between small">
               <span class="muted">Amount in BRAD</span>
@@ -590,7 +590,7 @@
       KB.qsa(".pay-method").forEach((el) => el.classList.toggle("active", el === method));
       $("#cashPanel").classList.toggle("hide", S.method !== "cash");
       $("#cfbPanel").classList.toggle("hide", S.method !== "cfb");
-      $("#createLabel").textContent = S.method === "cfb" ? "Create bill & continue to CFB" : "Create bill";
+      $("#createLabel").textContent = S.method === "cfb" ? "Create bill & generate CFB QR" : "Create bill";
       return;
     }
     const action = event.target.closest("[data-act]");

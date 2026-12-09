@@ -236,12 +236,31 @@
 
   $("#checkStatus").addEventListener("click", () => checkStatus(false));
 
-  // Resume: if a session already exists, offer the QR immediately.
-  if (txn && txn.payment_url && !paid) {
-    applyTxn(txn);
-    showQr(txn);
-    setStatus("pending", "Awaiting payment");
-    startPolling();
+  // Prepare the QR as soon as the bill payment page opens. The customer can
+  // still choose the redirect button; both paths use the same CFB session.
+  const cfbReady = {{ 'true' if cfb_cfg.enabled and (cfb_cfg.sandbox_mode or (cfb_cfg.base_url and cfb_cfg.api_key_set)) else 'false' }};
+
+  function autoPrepareQr() {
+    if (starting || paid) return;
+    withBusy($("#genQr"), "Preparing CFB QR…", async () => {
+      const record = await initiate();
+      if (!record || !record.payment_url) throw new Error("CFB did not return a payment URL.");
+      showQr(record);
+      setStatus("pending", "Awaiting payment");
+      startPolling();
+      KB.toast("CFB QR code ready — scan it with the CFB app.", "success");
+    });
+  }
+
+  if (!paid) {
+    if (txn && txn.payment_url) {
+      applyTxn(txn);
+      showQr(txn);
+      setStatus("pending", "Awaiting payment");
+      startPolling();
+    } else if (cfbReady) {
+      autoPrepareQr();
+    }
   }
 
   // Handle return from CFB (verified server-side by the callback route).

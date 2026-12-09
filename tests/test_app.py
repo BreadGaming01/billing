@@ -17,6 +17,7 @@ TMP_DIR = tempfile.mkdtemp(prefix="kwic-tests-")
 os.environ["KWIC_DATA_PATH"] = os.path.join(TMP_DIR, "data.json")
 os.environ["KWIC_BACKUP_DIR"] = os.path.join(TMP_DIR, "backups")
 os.environ["KWIC_LOCK_PATH"] = os.path.join(TMP_DIR, ".data.lock")
+os.environ["CFB_RECONCILE"] = "0"
 
 from app import app  # noqa: E402
 from modules.json_database import db, default_data  # noqa: E402
@@ -158,6 +159,9 @@ s, d = post("/api/bills", {"items": [{"product_id": notebook["id"], "qty": 3}],
                            "customer_id": customer["id"], "payment_method": "cfb"})
 cfb_bill = d.get("bill", {})
 check("CFB bill created pending", cfb_bill.get("payment_status") == "pending", cfb_bill.get("payment_status"))
+
+page = c.get(f"/payment/cfb/{cfb_bill['id']}")
+check("payment page auto-prepares CFB QR", b"autoPrepareQr" in page.data and b"const cfbReady = true" in page.data, page.status_code)
 
 s, d = post(f"/api/cfb/initiate/{cfb_bill['id']}")
 txn = d.get("txn", {})
@@ -348,6 +352,22 @@ check("real sandbox verification fulfils", d.get("paid") is True, d)
 s, d = c.get(f"/api/cfb/status/{guard_bill['id']}").get_json() and (200, c.get(f"/api/cfb/status/{guard_bill['id']}").get_json())
 check("duplicate verification is idempotent", d.get("paid") is True, d)
 check("stock deducted exactly once", stock_of(notebook["id"]) == stock_before - 1, stock_of(notebook["id"]))
+
+# Server-side reconciliation settles a paid CFB session even without the browser callback.
+s, d = post("/api/bills", {"items": [{"product_id": notebook["id"], "qty": 1}],
+                           "customer_id": customer["id"], "payment_method": "cfb"})
+reconcile_bill = d["bill"]
+s, d = post(f"/api/cfb/initiate/{reconcile_bill['id']}")
+reconcile_session = d["txn"]["session_key"]
+with db.transaction() as data:
+    reconcile_txn = next(t for t in data["cfb_transactions"]
+                         if t["session_key"] == reconcile_session)
+    cfb_sandbox.confirm(data, reconcile_txn["txn"])
+results = cfb_payment.reconcile_pending(min_age_seconds=0)
+check("reconciler verifies paid CFB session", any(r.get("session_key") == reconcile_session and r.get("paid")
+                                                 for r in results), results)
+reconciled = c.get(f"/api/bills/{reconcile_bill['id']}").get_json()["bill"]
+check("reconciler marks bill paid", reconciled.get("payment_status") == "paid", reconciled)
 
 # live-mode errors surface as JSON, never as HTML redirects
 s, d = post("/api/settings/cfb", {"sandbox_mode": False, "api_key": "wrong-key",

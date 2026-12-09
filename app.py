@@ -2,6 +2,9 @@
 import io
 import json
 import os
+import sys
+import threading
+import time
 import traceback
 from datetime import datetime, timedelta
 from functools import wraps
@@ -1135,6 +1138,39 @@ def amount_filter(value):
 def datetime_filter(value):
     settings = db.read().get("app_settings", {})
     return format_datetime(value, settings.get("date_format"), settings.get("time_format"))
+
+
+_CFB_RECONCILER_LOCK = threading.Lock()
+_CFB_RECONCILER_STARTED = False
+
+
+def _start_cfb_reconciler():
+    """Start one background verifier so CFB-paid bills settle even if the browser closes."""
+    global _CFB_RECONCILER_STARTED
+    if os.environ.get("CFB_RECONCILE", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    if "pytest" in sys.modules:
+        return
+    with _CFB_RECONCILER_LOCK:
+        if _CFB_RECONCILER_STARTED:
+            return
+        _CFB_RECONCILER_STARTED = True
+    interval = max(10, to_int(os.environ.get("CFB_RECONCILE_SECONDS"), 30))
+
+    def loop():
+        while True:
+            time.sleep(interval)
+            try:
+                cfb.reconcile_pending()
+            except Exception:  # pragma: no cover - background worker must survive
+                traceback.print_exc()
+
+    threading.Thread(target=loop, name="cfb-reconciler", daemon=True).start()
+
+
+@app.before_request
+def _ensure_cfb_reconciler():
+    _start_cfb_reconciler()
 
 
 if __name__ == "__main__":

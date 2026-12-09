@@ -325,7 +325,11 @@ def fulfil(data, bill, txn, verified):
 
     if not verified.get("ok"):
         raise CFBError(verified.get("message", "Payment is not verified."), code="not_verified", http_status=400)
-    if bill.get("payment_status") == "paid" and txn.get("status") == "paid":
+    if bill.get("payment_status") == "paid":
+        if txn.get("status") != "paid":
+            txn["status"] = "superseded"
+            txn["error"] = "Bill was already paid by another method."
+            txn["updated_at"] = now_iso()
         return False
 
     txn.update({
@@ -379,6 +383,57 @@ def check_status(data, session_key):
         if bill:
             fulfil(data, bill, txn, result)
     return result
+
+
+def pending_sessions(data, min_age_seconds=10):
+    """Return sessions worth re-checking with CFB, oldest first."""
+    now = datetime.now()
+    rows = []
+    for txn in data.get("cfb_transactions", []):
+        if txn.get("status") not in ("pending", "initiated") or not txn.get("session_key"):
+            continue
+        try:
+            age = (now - datetime.fromisoformat(txn.get("created_at"))).total_seconds()
+        except (TypeError, ValueError):
+            age = 0
+        if age >= min_age_seconds:
+            rows.append((txn.get("created_at", ""), txn["session_key"]))
+    rows.sort(key=lambda row: row[0])
+    return [session for _, session in rows]
+
+
+def reconcile_pending(limit=5, min_age_seconds=10):
+    """Verify pending CFB sessions server-side so a closed browser cannot leave a paid bill open.
+
+    This is deliberately independent of the customer's redirect: CFB is the
+    authority, and only a verify response with ``status == "paid"`` fulfils.
+    """
+    from .json_database import db
+
+    data = db.read()
+    results = []
+    for session_key in pending_sessions(data, min_age_seconds)[:limit]:
+        try:
+            verified = verify_payment(data, session_key)
+        except CFBError as exc:
+            results.append({"session_key": session_key, "paid": False, "error": exc.message})
+            continue
+        if not verified.get("ok"):
+            results.append({"session_key": session_key, "paid": False,
+                            "status": verified.get("status"), "message": verified.get("message")})
+            continue
+        with db.transaction() as live:
+            txn = next((t for t in live.get("cfb_transactions", [])
+                        if t.get("session_key") == session_key), None)
+            if not txn or txn.get("status") == "paid":
+                continue
+            from . import billing as billing_mod
+            bill = billing_mod.find_bill(live, txn.get("bill_id"))
+            if bill:
+                fulfil(live, bill, txn, verified)
+        results.append({"session_key": session_key, "paid": True,
+                        "amount": verified.get("amount")})
+    return results
 
 
 def card_validate(data, card_number):

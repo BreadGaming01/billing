@@ -159,7 +159,7 @@
           <label class="check"><input type="checkbox" id="cfbSandbox" {{ 'checked' if settings.cfb.sandbox_mode }}>Sandbox mode (local simulator, no live calls)</label>
         </div>
         <div class="form-grid">
-          <div class="field span-2"><label>CFB Base URL</label><input id="cfbBaseUrl" type="url" maxlength="300" placeholder="https://merchant.cfb.example" value="{{ settings.cfb.base_url }}"></div>
+          <div class="field span-2"><label>CFB / SCFB Base URL</label><input id="cfbBaseUrl" type="url" maxlength="300" placeholder="https://merchant.cfb.example" value="{{ settings.cfb.base_url }}"><div class="hint">The CFB server that hosts /api/pay/initiate and /api/pay/verify. Include the scheme (https://).</div></div>
           <div class="field span-2"><label>CFB API key</label>
             <input id="cfbApiKey" type="password" maxlength="300" placeholder="{{ 'Leave blank to keep ' + settings.cfb.api_key_hint if settings.cfb.api_key_set else 'Paste your API key' }}" autocomplete="off">
             <div class="hint">{% if settings.cfb.api_key_set %}A key is stored ({{ settings.cfb.api_key_hint }}). Leave blank to keep it.{% else %}Stored server-side only; never sent to the browser.{% endif %}</div>

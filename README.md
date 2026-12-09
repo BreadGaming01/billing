@@ -106,9 +106,10 @@ the bill page.
 
 ### CFB
 
-Settings → CFB payments holds the base URL, API key, endpoint paths, final callback
-URL, INR→BRAD rate and the sandbox switch. The API key stays on the server: the
-browser only ever sees a `payment_url`, a session key and a transaction code.
+Settings → CFB payments holds the CFB/SCFB base URL, API key, endpoint paths, final
+callback URL, INR→BRAD rate and the sandbox switch. The API key stays on the
+server: the browser only ever sees a `payment_url`, a session key and a transaction
+code.
 
 Both payment options call the same backend flow:
 
@@ -116,17 +117,23 @@ Both payment options call the same backend flow:
    session, calls `GET {base}/api/pay/initiate?token=…&requiredamount=…&session_key=…&final_url=…`
    with the key also in the `X-API-Key` header, and stores the returned
    `payment_url`, `txn` and `ref` in `cfb_transactions`.
-2. **Pay via CFB** redirects to the exact returned `payment_url`.
-   **Generate CFB QR Code** renders that same URL as a PNG QR code with Python's
-   `qrcode` library, with download and status refresh.
+2. When a CFB bill opens, the payment page **prepares the QR code automatically**
+   and renders the returned `payment_url` as a PNG with Python's `qrcode` library.
+   **Pay via CFB** redirects to the same URL, and **Generate CFB QR Code** can
+   refresh/download it. A QR alone never marks a bill paid.
 3. The customer pays on the CFB page and returns to the callback URL. Callback
    parameters are treated as untrusted: they only identify the session.
 4. `GET /api/cfb/status/<bill_id>` (and the callback) call
    `GET {base}/api/pay/verify?token=…&session_key=…` and accept the payment only when
    the status is `paid`, the session key matches, the verified amount equals the
    expected BRAD amount, and the reference belongs to this order.
-5. Fulfilment (bill paid, payment record, stock deduction, transaction log) runs
-   exactly once under a per-bill lock; duplicate callbacks are no-ops.
+5. A background reconciler re-checks pending sessions every 30 seconds, so a bill
+   still settles when CFB reports `paid` even if the customer closes the browser
+   before the redirect. Set `CFB_RECONCILE=0` to disable it or
+   `CFB_RECONCILE_SECONDS` to change the interval.
+6. Fulfilment (bill paid, payment record, stock deduction, transaction log) runs
+   exactly once under a per-bill lock; duplicate callbacks and already-paid bills
+   are no-ops.
 
 Pending, failed, cancelled, mismatched or unreachable responses never fulfil an
 order. Card checks use `/api/cards/validate/<number>` and `/api/cards/lookup/<number>`
