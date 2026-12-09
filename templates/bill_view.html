@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}{{ bill.invoice_no }} — {{ app_name }}{% endblock %}
+{% block page_title %}Invoice {{ bill.invoice_no }}{% endblock %}
+{% block page_sub %}{{ bill.created_display }} · {{ bill.customer_name }}{% endblock %}
+
+{% block content %}
+<div class="bill-layout">
+  <div class="invoice-sheet" id="invoiceSheet">
+    <div class="inv-head">
+      <div class="row" style="gap:12px;align-items:flex-start">
+        {% if shop.logo %}<img src="{{ shop.logo }}" alt="logo" style="width:56px;height:56px;object-fit:contain;border-radius:10px;border:1px solid var(--border)">{% endif %}
+        <div>
+          <div class="shop-name">{{ shop.name }}</div>
+          {% if shop.tagline %}<div class="small muted">{{ shop.tagline }}</div>{% endif %}
+          <div class="small muted" style="max-width:320px">{{ shop.address }}</div>
+          <div class="small muted">
+            {% if shop.phone %}Ph: {{ shop.phone }}{% endif %}
+            {% if shop.email %}{% if shop.phone %} · {% endif %}{{ shop.email }}{% endif %}
+          </div>
+          {% if shop.gstin %}<div class="small muted">GSTIN: {{ shop.gstin }}</div>{% endif %}
+        </div>
+      </div>
+      <div class="inv-meta">
+        <div class="strong" style="letter-spacing:.08em;font-size:12px">{{ shop.invoice_heading or 'INVOICE' }}</div>
+        <div style="margin-top:4px">Invoice <strong>{{ bill.invoice_no }}</strong></div>
+        <div>{{ bill.created_display }}</div>
+        <div class="mt-1">
+          {% if bill.status == 'cancelled' %}<span class="badge out">Cancelled</span>
+          {% elif bill.payment_status == 'paid' %}<span class="badge paid">Paid</span>
+          {% elif bill.payment_status == 'partial' %}<span class="badge partial">Partially paid</span>
+          {% else %}<span class="badge pending">Payment pending</span>{% endif %}
+        </div>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <div class="row between wrap" style="align-items:flex-start;gap:16px">
+      <div>
+        <div class="tiny muted" style="text-transform:uppercase;letter-spacing:.08em">Billed to</div>
+        <div class="strong">{{ bill.customer_name }}</div>
+        {% if bill.customer_phone %}<div class="small muted">{{ bill.customer_phone }}</div>{% endif %}
+      </div>
+      <div class="right">
+        <div class="tiny muted" style="text-transform:uppercase;letter-spacing:.08em">Payment</div>
+        <div class="strong">{{ 'CFB Payments' if bill.payment_method == 'cfb' else 'Cash' }}</div>
+        {% if bill.payment_method == 'cfb' and bill.cfb and bill.cfb.session_key %}
+        <div class="tiny muted mono">{{ bill.cfb.session_key }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <table class="inv-table">
+      <thead><tr><th style="width:34px">#</th><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        {% for item in bill['items'] %}
+        <tr>
+          <td class="muted">{{ loop.index }}</td>
+          <td>{{ item.name }}{% if item.discount_percent %}<div class="tiny muted">{{ item.discount_percent }}% item discount</div>{% endif %}</td>
+          <td class="num">{{ '%g' | format(item.qty) }} {{ item.unit }}</td>
+          <td class="num">{{ item.price | amt }}</td>
+          <td class="num">{{ item.line_total | amt }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="inv-totals">
+      <div class="row-line"><span class="muted">Subtotal</span><span>{{ bill.subtotal | amt }}</span></div>
+      {% if bill.coupon_discount > 0 %}
+      <div class="row-line"><span class="muted">Coupon {{ bill.coupon_code }}</span><span class="text-success">-{{ bill.coupon_discount | amt }}</span></div>
+      {% endif %}
+      {% if bill.discount_amount > 0 %}
+      <div class="row-line"><span class="muted">Discount{% if bill.discount_percent %} ({{ bill.discount_percent }}%){% endif %}</span><span class="text-success">-{{ bill.discount_amount | amt }}</span></div>
+      {% endif %}
+      {% if bill.tax_amount > 0 %}
+      <div class="row-line"><span class="muted">{{ bill.tax_name }} {{ '%g' | format(bill.tax_rate) }}%{% if bill.tax_inclusive %} (incl.){% endif %}</span><span>{{ bill.tax_amount | amt }}</span></div>
+      {% endif %}
+      {% if bill.round_off %}
+      <div class="row-line"><span class="muted">Round off</span><span>{{ bill.round_off | amt }}</span></div>
+      {% endif %}
+      <div class="row-line total"><span>Total</span><span>{{ bill.total | amt }}</span></div>
+      {% if bill.payment_method == 'cash' %}
+      <div class="row-line"><span class="muted">Cash received</span><span>{{ bill.amount_paid | amt }}</span></div>
+      {% if bill.change_due > 0 %}<div class="row-line"><span class="muted">Change returned</span><span class="text-success">{{ bill.change_due | amt }}</span></div>{% endif %}
+      {% endif %}
+      {% if bill.balance > 0 %}
+      <div class="row-line"><span class="muted">Balance due</span><span class="text-warning strong">{{ bill.balance | amt }}</span></div>
+      {% endif %}
+    </div>
+
+    <div class="inv-foot">
+      <div class="row between wrap" style="gap:14px">
+        <div>
+          <div class="tiny">Amount in words</div>
+          <div class="small strong">{{ words }}</div>
+        </div>
+        {% if bill.payment_status == 'paid' %}<span class="inv-stamp">Paid</span>{% endif %}
+      </div>
+      {% if bill.notes %}<div class="mt-2"><strong>Note:</strong> {{ bill.notes }}</div>{% endif %}
+      {% if shop.custom_fields %}
+      <div class="mt-2">
+        {% for field in shop.custom_fields %}
+        <div>{{ field.label }}: {{ field.value }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if shop.terms %}<div class="mt-2" style="white-space:pre-line">{{ shop.terms }}</div>{% endif %}
+      {% if shop.invoice_footer %}<div class="mt-1">{{ shop.invoice_footer }}</div>{% endif %}
+      <div class="center strong mt-2">{{ shop.thank_you }}</div>
+    </div>
+  </div>
+
+  <aside class="col" style="gap:14px">
+    <div class="card">
+      <div class="card-head"><h3>Summary</h3></div>
+      <div class="card-body">
+        <div class="row between mb-1"><span class="muted small">Total</span><strong>{{ bill.total | amt }}</strong></div>
+        <div class="row between mb-1"><span class="muted small">Paid</span><strong>{{ bill.amount_paid | amt }}</strong></div>
+        <div class="row between mb-1"><span class="muted small">Balance</span><strong class="{{ 'text-warning' if bill.balance > 0 else 'text-success' }}">{{ bill.balance | amt }}</strong></div>
+        <div class="row between mb-1"><span class="muted small">Method</span><span>{{ 'CFB' if bill.payment_method == 'cfb' else 'Cash' }}</span></div>
+        <div class="row between"><span class="muted small">Items</span><span>{{ bill.item_count }}</span></div>
+        {% if bill.payment_method == 'cfb' and bill.cfb and bill.cfb.amount_brad %}
+        <hr class="divider" style="margin:12px 0">
+        <div class="row between small"><span class="muted">BRAD amount</span><strong>{{ '%.2f' | format(bill.cfb.amount_brad) }} BRAD</strong></div>
+        <div class="tiny muted mono" style="word-break:break-all">{{ bill.cfb.session_key }}</div>
+        {% endif %}
+      </div>
+      {% if bill.status != 'paid' and bill.status != 'cancelled' %}
+      <div class="card-foot col" style="gap:8px">
+        {% if bill.payment_method == 'cfb' %}
+        <a class="btn block" href="/payment/cfb/{{ bill.id }}"><svg class="icon"><use href="#i-card"/></svg>CFB payment options</a>
+        {% else %}
+        <button class="btn block" id="collectBtn" type="button"><svg class="icon"><use href="#i-cash"/></svg>Collect payment</button>
+        {% endif %}
+        <button class="btn ghost block" id="cancelBtn" type="button">Cancel bill</button>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Print &amp; PDF</h3></div>
+      <div class="card-body col" style="gap:8px">
+        <div class="grid cols-2" style="gap:8px">
+          <a class="btn ghost sm" href="/bill/{{ bill.id }}/print?paper=a4" target="_blank">A4</a>
+          <a class="btn ghost sm" href="/bill/{{ bill.id }}/print?paper=a5" target="_blank">A5</a>
+          <a class="btn ghost sm" href="/bill/{{ bill.id }}/print?paper=80mm" target="_blank">80 mm</a>
+          <a class="btn ghost sm" href="/bill/{{ bill.id }}/print?paper=58mm" target="_blank">58 mm</a>
+        </div>
+        <div class="divider" style="margin:6px 0"></div>
+        <div class="field">
+          <label for="pdfPaper">PDF paper size</label>
+          <select id="pdfPaper">
+            <option value="a4" {{ 'selected' if bill.paper_size == 'a4' }}>A4</option>
+            <option value="a5" {{ 'selected' if bill.paper_size == 'a5' }}>A5</option>
+            <option value="80mm" {{ 'selected' if bill.paper_size == '80mm' }}>80 mm thermal</option>
+            <option value="58mm" {{ 'selected' if bill.paper_size == '58mm' }}>58 mm thermal</option>
+          </select>
+        </div>
+        <button class="btn block" id="pdfBtn" type="button"><svg class="icon"><use href="#i-download"/></svg>Download PDF</button>
+        <div class="tiny muted">The PDF is generated by the Flask backend to match the chosen paper size.</div>
+      </div>
+    </div>
+
+    <a class="btn ghost block" href="/bills"><svg class="icon"><use href="#i-arrow-left"/></svg>Back to bill history</a>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const bill = {{ bill | tojson }};
+  $("#pdfBtn").addEventListener("click", () => {
+    window.location.href = "/bill/" + bill.id + "/pdf?paper=" + $("#pdfPaper").value;
+  });
+
+  const collect = document.getElementById("collectBtn");
+  if (collect) collect.addEventListener("click", () => {
+    const body = document.createElement("div");
+    body.innerHTML = '<div class="row between mb-2"><span class="muted">Balance due</span><strong>' + KB.money(bill.balance) + "</strong></div>" +
+      '<div class="field"><label>Cash received</label><input id="pAmount" type="number" min="0" step="0.01" value="' + Number(bill.balance).toFixed(2) + '"></div>';
+    KB.openModal({
+      title: "Collect payment", body: body, narrow: true,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: "Record payment", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Saving…");
+            try {
+              const data = await KB.api("/api/bills/" + bill.id + "/pay", { method: "POST", body: { amount: $("#pAmount").value } });
+              KB.closeModal(); KB.toast(data.message, "success");
+              setTimeout(() => window.location.reload(), 700);
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  });
+
+  const cancel = document.getElementById("cancelBtn");
+  if (cancel) cancel.addEventListener("click", async () => {
+    if (!(await KB.confirm({ title: "Cancel bill", message: "Cancel invoice " + bill.invoice_no + "? This cannot be undone.", danger: true, confirmText: "Cancel bill" }))) return;
+    try {
+      const data = await KB.api("/api/bills/" + bill.id + "/cancel", { method: "POST", body: { reason: "Cancelled by shopkeeper" } });
+      KB.toast(data.message, "success");
+      setTimeout(() => window.location.reload(), 700);
+    } catch (err) { KB.toast(err.message, "error"); }
+  });
+})();
+</script>
+{% endblock %}

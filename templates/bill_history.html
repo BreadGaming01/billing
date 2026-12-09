@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}Bill History — {{ app_name }}{% endblock %}
+{% block page_title %}Bill History{% endblock %}
+{% block page_sub %}Search, reprint and settle previous invoices{% endblock %}
+{% block header_actions %}
+<a class="btn sm" href="/billing"><svg class="icon"><use href="#i-plus"/></svg>New Bill</a>
+{% endblock %}
+
+{% block content %}
+<div class="card mb-2">
+  <div class="card-body" style="padding:14px 16px">
+    <div class="toolbar">
+      <div class="search-box">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <input type="search" id="search" placeholder="Invoice number, customer or phone…" autocomplete="off">
+      </div>
+      <select id="status" style="max-width:150px">
+        <option value="">All statuses</option>
+        <option value="paid">Paid</option>
+        <option value="open">Open / partial</option>
+        <option value="cancelled">Cancelled</option>
+      </select>
+      <select id="method" style="max-width:150px">
+        <option value="">All methods</option>
+        <option value="cash">Cash</option>
+        <option value="cfb">CFB</option>
+      </select>
+      <input type="date" id="from" style="max-width:160px" aria-label="From date">
+      <input type="date" id="to" style="max-width:160px" aria-label="To date">
+      <button class="btn ghost" id="apply" type="button">Filter</button>
+      <button class="link-btn" id="reset" type="button">Reset</button>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Invoices</h3>
+    <span class="badge plain neutral" id="count">0</span>
+    <div class="grow"></div>
+    <div class="tiny muted" id="totalsLine"></div>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Invoice</th><th>Customer</th><th class="num">Items</th><th>Method</th><th class="num">Total</th><th class="num">Balance</th><th>Status</th><th class="right">Actions</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="8" class="muted center" style="padding:26px">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  let bills = [];
+
+  function render() {
+    $("#count").textContent = bills.length;
+    const total = bills.reduce((sum, b) => sum + (b.status === "cancelled" ? 0 : b.total), 0);
+    const due = bills.reduce((sum, b) => sum + (b.status === "cancelled" ? 0 : b.balance), 0);
+    $("#totalsLine").textContent = "Sales " + KB.money(total) + " · Outstanding " + KB.money(due);
+    if (!bills.length) {
+      $("#rows").innerHTML = '<tr><td colspan="8"><div class="empty">' +
+        '<div class="empty-icon"><svg class="icon" style="width:22px;height:22px"><use href="#i-receipt"/></svg></div>' +
+        "<h3>No bills found</h3><p>Adjust the filters or create a new bill.</p>" +
+        '<a class="btn" href="/billing">New bill</a></div></td></tr>';
+      return;
+    }
+    $("#rows").innerHTML = bills.map((b) =>
+      "<tr>" +
+        '<td><a class="cell-title" href="/bill/' + b.id + '">' + KB.esc(b.invoice_no) + "</a>" +
+          '<div class="cell-sub">' + KB.esc(b.created_display) + "</div></td>" +
+        "<td>" + KB.esc(b.customer_name) + '<div class="cell-sub">' + KB.esc(b.customer_phone || "") + "</div></td>" +
+        '<td class="num">' + b.item_count + "</td>" +
+        "<td>" + KB.methodBadge(b.payment_method) + "</td>" +
+        '<td class="num strong">' + KB.money(b.total) + "</td>" +
+        '<td class="num ' + (b.balance > 0 ? "text-warning" : "muted") + '">' + KB.money(b.balance) + "</td>" +
+        "<td>" + KB.statusBadge(b.status === "cancelled" ? "cancelled" : b.payment_status) + "</td>" +
+        '<td><div class="actions">' +
+          '<a class="btn ghost sm icon-only" href="/bill/' + b.id + '" title="Open">' + KB.icon("eye") + "</a>" +
+          '<a class="btn ghost sm icon-only" href="/bill/' + b.id + '/print" target="_blank" title="Print">' + KB.icon("printer") + "</a>" +
+          '<a class="btn ghost sm icon-only" href="/bill/' + b.id + '/pdf" title="PDF">' + KB.icon("download") + "</a>" +
+          (b.status !== "paid" && b.status !== "cancelled"
+            ? (b.payment_method === "cfb"
+              ? '<a class="btn subtle sm" href="/payment/cfb/' + b.id + '">Collect</a>'
+              : '<button class="btn subtle sm" data-collect="' + b.id + '">Collect</button>')
+            : "") +
+        "</div></td>" +
+      "</tr>").join("");
+  }
+
+  function collect(bill) {
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="row between mb-2"><div><div class="strong">' + KB.esc(bill.invoice_no) + "</div>" +
+      '<div class="tiny muted">' + KB.esc(bill.customer_name) + "</div></div>" +
+      '<div class="right"><div class="tiny muted">Balance due</div><div class="strong" style="font-size:18px">' + KB.money(bill.balance) + "</div></div></div>" +
+      '<div class="field"><label>Cash received</label><input id="cAmount" type="number" min="0" step="0.01" value="' + bill.balance.toFixed(2) + '"></div>' +
+      '<div class="tiny muted mt-1">Records a cash payment against this bill.</div>';
+    KB.openModal({
+      title: "Collect payment", body: body, narrow: true,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: "Record payment", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Saving…");
+            try {
+              const data = await KB.api("/api/bills/" + bill.id + "/pay", { method: "POST", body: { amount: $("#cAmount").value } });
+              KB.closeModal(); KB.toast(data.message, "success"); load();
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  }
+
+  async function load() {
+    const params = new URLSearchParams();
+    const map = { search: "#search", status: "#status", method: "#method", from: "#from", to: "#to" };
+    Object.keys(map).forEach((key) => { const value = $(map[key]).value; if (value) params.set(key, value); });
+    try {
+      const data = await KB.api("/api/bills?" + params.toString());
+      bills = data.bills;
+      render();
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-collect]");
+    if (btn) { const bill = bills.find((b) => b.id === btn.dataset.collect); if (bill) collect(bill); }
+  });
+
+  $("#apply").addEventListener("click", load);
+  $("#reset").addEventListener("click", () => {
+    ["#search", "#status", "#method", "#from", "#to"].forEach((sel) => { $(sel).value = ""; });
+    load();
+  });
+  $("#search").addEventListener("input", KB.debounce(load, 300));
+  ["#status", "#method", "#from", "#to"].forEach((sel) => $(sel).addEventListener("change", load));
+  load();
+})();
+</script>
+{% endblock %}

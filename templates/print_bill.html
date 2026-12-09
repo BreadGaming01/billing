@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ bill.invoice_no }} · {{ paper_label }}</title>
+<style>
+  @page {
+    {% if paper == 'a4' %}size: A4; margin: {{ geo.margin | round(2) }}pt;
+    {% elif paper == 'a5' %}size: A5; margin: {{ geo.margin | round(2) }}pt;
+    {% elif paper == '80mm' %}size: 80mm auto; margin: 2mm;
+    {% else %}size: 58mm auto; margin: 2mm;
+    {% endif %}
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+  body {
+    font-family: -apple-system, "Segoe UI", Arial, Helvetica, sans-serif;
+    {% if paper in ['a4', 'a5'] %}
+    font-size: {{ settings.printing.font_size }}pt;
+    {% elif paper == '80mm' %}
+    font-size: 10.5px;
+    {% else %}
+    font-size: 9.5px;
+    {% endif %}
+    font-weight: {{ '600' if settings.printing.bold_text else '400' }};
+    line-height: 1.28;
+    -webkit-font-smoothing: antialiased;
+  }
+  .toolbar {
+    position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 10px 14px; background: #0f172a; color: #fff; font-family: -apple-system, "Segoe UI", Arial, sans-serif;
+    font-size: 13px; font-weight: 500;
+  }
+  .toolbar a, .toolbar button {
+    color: #e2e8f0; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.16);
+    padding: 6px 11px; border-radius: 8px; text-decoration: none; font: inherit; cursor: pointer;
+  }
+  .toolbar a.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+  .toolbar .spacer { flex: 1 1 auto; }
+  .toolbar .primary { background: #fff; color: #0f172a; border-color: #fff; font-weight: 700; }
+  .sheet-wrap { padding: 16px; }
+  .bill {
+    background: #fff;
+    {% if paper == 'a4' %}
+    width: 175mm; max-width: 100%;
+    {% elif paper == 'a5' %}
+    width: 100%; max-width: 190mm;
+    {% elif paper == '80mm' %}
+    width: 76mm; max-width: 100%;
+    {% else %}
+    width: 54mm; max-width: 100%;
+    {% endif %}
+    margin: 0; padding: 0;
+  }
+  .shop-name { font-size: 1.35em; font-weight: 800; letter-spacing: -.01em; line-height: 1.15; }
+  .shop-line { font-size: .92em; }
+  .muted { color: #333; }
+  .tiny { font-size: .86em; }
+  .center { text-align: center; }
+  .right { text-align: right; }
+  .bold { font-weight: 800; }
+  .upper { text-transform: uppercase; letter-spacing: .06em; }
+  .row { display: flex; justify-content: space-between; gap: 8px; }
+  .row > span:last-child { text-align: right; white-space: nowrap; }
+  hr { border: 0; border-top: 1px solid #000; margin: 4px 0; }
+  hr.dash { border-top: 1px dashed #000; }
+  table.items { width: 100%; border-collapse: collapse; }
+  table.items th {
+    text-align: left; font-size: .86em; text-transform: uppercase; letter-spacing: .04em;
+    border-bottom: 1px solid #000; padding: 2px 2px 3px; font-weight: 700;
+  }
+  table.items td { padding: 3px 2px; border-bottom: 1px dotted #999; vertical-align: top; }
+  table.items td.num, table.items th.num { text-align: right; white-space: nowrap; }
+  .totals { margin-top: 4px; }
+  .totals .row { padding: 1px 0; }
+  .totals .grand { border-top: 1px solid #000; margin-top: 3px; padding-top: 3px; font-size: 1.18em; font-weight: 800; }
+  .header-grid { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+  .logo { width: 46px; height: 46px; object-fit: contain; }
+  .items-thermal { margin: 2px 0; }
+  .items-thermal .item { padding: 2.5px 0; border-bottom: 1px dotted #999; }
+  .items-thermal .name { font-weight: 700; word-wrap: break-word; overflow-wrap: anywhere; }
+  .items-thermal .line { display: flex; justify-content: space-between; gap: 6px; }
+  .items-thermal .amount { font-weight: 700; white-space: nowrap; }
+  .stamp { display: inline-block; border: 1.5px solid #000; padding: 1px 8px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; font-size: .82em; }
+  @media print {
+    .toolbar { display: none !important; }
+    .sheet-wrap { padding: 0; }
+    .bill { width: 100% !important; max-width: 100% !important; }
+    body { background: #fff; }
+  }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <a href="/bill/{{ bill.id }}">← Invoice</a>
+  <span class="spacer"></span>
+  <a href="?paper=a4" class="{{ 'active' if paper == 'a4' }}">A4</a>
+  <a href="?paper=a5" class="{{ 'active' if paper == 'a5' }}">A5</a>
+  <a href="?paper=80mm" class="{{ 'active' if paper == '80mm' }}">80 mm</a>
+  <a href="?paper=58mm" class="{{ 'active' if paper == '58mm' }}">58 mm</a>
+  <span class="spacer"></span>
+  <a href="/bill/{{ bill.id }}/pdf?paper={{ paper }}">PDF</a>
+  <button class="primary" onclick="window.print()">Print</button>
+</div>
+
+<div class="sheet-wrap">
+  <div class="bill">
+    {% if paper in ['a4', 'a5'] %}
+    <!-- ============================ A4 / A5 ============================ -->
+    <div class="header-grid">
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        {% if settings.printing.show_logo and shop.logo %}<img class="logo" src="{{ shop.logo }}" alt="">{% endif %}
+        <div>
+          <div class="shop-name">{{ shop.name }}</div>
+          {% if shop.tagline %}<div class="shop-line muted">{{ shop.tagline }}</div>{% endif %}
+          {% if shop.address %}<div class="shop-line">{{ shop.address }}</div>{% endif %}
+          <div class="shop-line">
+            {% if shop.phone %}Ph: {{ shop.phone }}{% endif %}{% if shop.email %}{% if shop.phone %} · {% endif %}{{ shop.email }}{% endif %}
+          </div>
+          {% if shop.gstin %}<div class="shop-line">GSTIN: {{ shop.gstin }}</div>{% endif %}
+        </div>
+      </div>
+      <div class="right">
+        <div class="upper bold" style="font-size:1.02em">{{ shop.invoice_heading or 'INVOICE' }}</div>
+        <div class="tiny">Invoice: <span class="bold">{{ bill.invoice_no }}</span></div>
+        <div class="tiny">Date: {{ bill.created_at[:19] | replace('T', ' ') }}</div>
+      </div>
+    </div>
+    <hr>
+    <div class="row tiny" style="margin-bottom:4px">
+      <div>
+        <span class="upper tiny">Billed to:</span>
+        <span class="bold">{{ bill.customer_name }}</span>
+        {% if bill.customer_phone %} · {{ bill.customer_phone }}{% endif %}
+      </div>
+      <div>Payment: <span class="bold">{{ 'CFB Payments' if bill.payment_method == 'cfb' else 'Cash' }}</span></div>
+    </div>
+    <table class="items">
+      <thead>
+        <tr><th style="width:6%">#</th><th>Item</th><th class="num" style="width:14%">Qty</th><th class="num" style="width:16%">Rate</th><th class="num" style="width:18%">Amount</th></tr>
+      </thead>
+      <tbody>
+        {% for item in bill['items'] %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>{{ item.name }}</td>
+          <td class="num">{{ '%g' | format(item.qty) }} {{ item.unit }}</td>
+          <td class="num">{{ item.price | amt }}</td>
+          <td class="num">{{ item.line_total | amt }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="totals" style="width:58%;margin-left:auto;margin-top:6px">
+      <div class="row"><span>Subtotal</span><span>{{ bill.subtotal | amt }}</span></div>
+      {% if bill.coupon_discount > 0 %}<div class="row"><span>Coupon {{ bill.coupon_code }}</span><span>-{{ bill.coupon_discount | amt }}</span></div>{% endif %}
+      {% if bill.discount_amount > 0 %}<div class="row"><span>Discount</span><span>-{{ bill.discount_amount | amt }}</span></div>{% endif %}
+      {% if bill.tax_amount > 0 %}<div class="row"><span>{{ bill.tax_name }} {{ '%g' | format(bill.tax_rate) }}%</span><span>{{ bill.tax_amount | amt }}</span></div>{% endif %}
+      {% if bill.round_off %}<div class="row"><span>Round off</span><span>{{ bill.round_off | amt }}</span></div>{% endif %}
+      <div class="row grand"><span>TOTAL</span><span>{{ bill.total | amt }}</span></div>
+      {% if bill.payment_method == 'cash' %}
+      <div class="row"><span>Cash received</span><span>{{ bill.amount_paid | amt }}</span></div>
+      {% if bill.change_due > 0 %}<div class="row"><span>Change</span><span>{{ bill.change_due | amt }}</span></div>{% endif %}
+      {% else %}
+      <div class="row"><span>BRAD amount</span><span>{{ '%.2f' | format(bill.cfb.amount_brad or 0) }}</span></div>
+      {% endif %}
+      {% if bill.balance > 0 %}<div class="row bold"><span>Balance due</span><span>{{ bill.balance | amt }}</span></div>{% endif %}
+    </div>
+    <div style="margin-top:6px" class="tiny">
+      <div><span class="upper">In words:</span> <span>{{ words }}</span></div>
+      {% if bill.payment_method == 'cfb' and bill.cfb.session_key %}
+      <div>CFB session: {{ bill.cfb.session_key }}{% if bill.cfb.txn %} · Txn {{ bill.cfb.txn }}{% endif %}</div>
+      {% endif %}
+    </div>
+    <hr class="dash" style="margin-top:6px">
+    <div class="tiny">
+      {% if shop.custom_fields %}{% for field in shop.custom_fields %}<div>{{ field.label }}: {{ field.value }}</div>{% endfor %}{% endif %}
+      {% if shop.terms %}<div style="white-space:pre-line">{{ shop.terms }}</div>{% endif %}
+      {% if shop.invoice_footer %}<div>{{ shop.invoice_footer }}</div>{% endif %}
+      <div class="center bold" style="margin-top:3px">{{ shop.thank_you }}</div>
+      <div class="center" style="font-size:.8em;color:#555;margin-top:2px">Generated by KWIC BILL · {{ bill.invoice_no }}</div>
+    </div>
+
+    {% else %}
+    <!-- ========================= 80mm / 58mm ========================= -->
+    <div class="center">
+      <div class="shop-name">{{ shop.name }}</div>
+      {% if shop.tagline %}<div class="tiny">{{ shop.tagline }}</div>{% endif %}
+      {% if shop.address %}<div class="tiny">{{ shop.address }}</div>{% endif %}
+      {% if shop.phone %}<div class="tiny">Ph: {{ shop.phone }}</div>{% endif %}
+      {% if shop.email %}<div class="tiny">{{ shop.email }}</div>{% endif %}
+      {% if shop.gstin %}<div class="tiny">GSTIN: {{ shop.gstin }}</div>{% endif %}
+    </div>
+    <hr class="dash">
+    <div class="tiny">
+      <div class="row"><span>Invoice</span><span class="bold">{{ bill.invoice_no }}</span></div>
+      <div class="row"><span>Date</span><span>{{ bill.created_at[:19] | replace('T', ' ') }}</span></div>
+      <div class="row"><span>Customer</span><span>{{ bill.customer_name }}</span></div>
+      {% if bill.customer_phone %}<div class="row"><span>Phone</span><span>{{ bill.customer_phone }}</span></div>{% endif %}
+    </div>
+    <hr class="dash">
+    <div class="items-thermal">
+      {% for item in bill['items'] %}
+      <div class="item">
+        <div class="name">{{ item.name }}</div>
+        <div class="line">
+          <span>{{ '%g' | format(item.qty) }} {{ item.unit }} × {{ item.price | amt }}</span>
+          <span class="amount">{{ item.line_total | amt }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="totals">
+      <div class="row"><span>Subtotal</span><span>{{ bill.subtotal | amt }}</span></div>
+      {% if bill.coupon_discount > 0 %}<div class="row"><span>Coupon {{ bill.coupon_code }}</span><span>-{{ bill.coupon_discount | amt }}</span></div>{% endif %}
+      {% if bill.discount_amount > 0 %}<div class="row"><span>Discount</span><span>-{{ bill.discount_amount | amt }}</span></div>{% endif %}
+      {% if bill.tax_amount > 0 %}<div class="row"><span>{{ bill.tax_name }} {{ '%g' | format(bill.tax_rate) }}%</span><span>{{ bill.tax_amount | amt }}</span></div>{% endif %}
+      {% if bill.round_off %}<div class="row"><span>Round off</span><span>{{ bill.round_off | amt }}</span></div>{% endif %}
+      <div class="row grand"><span>TOTAL</span><span>{{ bill.total | amt }}</span></div>
+      {% if bill.payment_method == 'cash' %}
+      <div class="row"><span>Cash</span><span>{{ bill.amount_paid | amt }}</span></div>
+      {% if bill.change_due > 0 %}<div class="row"><span>Change</span><span>{{ bill.change_due | amt }}</span></div>{% endif %}
+      {% else %}
+      <div class="row"><span>Paid via</span><span>CFB</span></div>
+      <div class="row"><span>BRAD</span><span>{{ '%.2f' | format(bill.cfb.amount_brad or 0) }}</span></div>
+      {% endif %}
+      {% if bill.balance > 0 %}<div class="row bold"><span>Balance</span><span>{{ bill.balance | amt }}</span></div>{% endif %}
+    </div>
+    <hr class="dash">
+    <div class="tiny center">In words: {{ words }}</div>
+    {% if bill.payment_method == 'cfb' and bill.cfb.session_key %}<div class="tiny center" style="word-break:break-all">{{ bill.cfb.session_key }}</div>{% endif %}
+    <hr class="dash">
+    <div class="tiny center">
+      {% if shop.custom_fields %}{% for field in shop.custom_fields %}<div>{{ field.label }}: {{ field.value }}</div>{% endfor %}{% endif %}
+      {% if shop.terms %}<div style="white-space:pre-line">{{ shop.terms }}</div>{% endif %}
+      {% if shop.invoice_footer %}<div>{{ shop.invoice_footer }}</div>{% endif %}
+      <div class="bold" style="margin-top:2px">{{ shop.thank_you }}</div>
+      <div style="font-size:.85em;color:#555">Powered by KWIC BILL</div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+  {% if auto_print %}
+  window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 350); });
+  {% endif %}
+</script>
+</body>
+</html>

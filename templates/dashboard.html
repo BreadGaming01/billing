@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — {{ app_name }}{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_sub %}{{ shop.name }}{% if shop.address %} · {{ shop.address }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h2>Good day, {{ shop.name }}</h2>
+    <div class="muted">Here is how your shop is performing today.</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="toolbar">
+    <a class="btn ghost" href="/reports"><svg class="icon"><use href="#i-chart"/></svg>Reports</a>
+    <a class="btn" href="/billing"><svg class="icon"><use href="#i-cart"/></svg>Start billing</a>
+  </div>
+</div>
+
+<div class="grid cols-4" id="kpis">
+  <div class="card kpi">
+    <div class="kpi-label">Today's sales</div>
+    <div class="kpi-value" data-kpi="today_sales">—</div>
+    <div class="kpi-meta"><span data-kpi="today_count">0</span> bills today</div>
+    <div class="kpi-icon"><svg class="icon"><use href="#i-cash"/></svg></div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">This month</div>
+    <div class="kpi-value" data-kpi="month_sales">—</div>
+    <div class="kpi-meta">Last 7 days: <span data-kpi="week_sales">—</span></div>
+    <div class="kpi-icon green"><svg class="icon"><use href="#i-chart"/></svg></div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Outstanding</div>
+    <div class="kpi-value" data-kpi="outstanding">—</div>
+    <div class="kpi-meta"><span data-kpi="cfb_pending">0</span> CFB payments pending</div>
+    <div class="kpi-icon amber"><svg class="icon"><use href="#i-clock"/></svg></div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Catalogue</div>
+    <div class="kpi-value" data-kpi="products">—</div>
+    <div class="kpi-meta"><span data-kpi="customers">0</span> customers · <span data-kpi="low">0</span> low stock</div>
+    <div class="kpi-icon rose"><svg class="icon"><use href="#i-box"/></svg></div>
+  </div>
+</div>
+
+<div class="split-main mt-2">
+  <div class="card">
+    <div class="card-head">
+      <h3>Sales · last 7 days</h3>
+      <span class="muted" id="chartTotal"></span>
+    </div>
+    <div class="card-body">
+      <div class="bars" id="salesChart"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Quick actions</h3></div>
+    <div class="card-body col" style="gap:9px">
+      <a class="btn subtle block" href="/billing" style="justify-content:flex-start"><svg class="icon"><use href="#i-cart"/></svg>Create a new bill</a>
+      <a class="btn subtle block" href="/products" style="justify-content:flex-start"><svg class="icon"><use href="#i-plus"/></svg>Add a product</a>
+      <a class="btn subtle block" href="/inventory" style="justify-content:flex-start"><svg class="icon"><use href="#i-layers"/></svg>Update stock</a>
+      <a class="btn subtle block" href="/coupons" style="justify-content:flex-start"><svg class="icon"><use href="#i-tag"/></svg>Manage coupons</a>
+      <a class="btn subtle block" href="/backup" style="justify-content:flex-start"><svg class="icon"><use href="#i-save"/></svg>Back up data</a>
+    </div>
+  </div>
+</div>
+
+<div class="split-main mt-2">
+  <div class="card">
+    <div class="card-head">
+      <h3>Recent bills</h3>
+      <a class="link-btn" style="margin-left:auto" href="/bills">View all</a>
+    </div>
+    <div class="table-wrap">
+      <table class="data" style="min-width:480px">
+        <thead><tr><th>Invoice</th><th>Customer</th><th>Method</th><th class="num">Total</th><th>Status</th></tr></thead>
+        <tbody id="recentBills">
+          <tr><td colspan="5" class="muted center" style="padding:26px">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Stock alerts</h3>
+      <a class="link-btn" style="margin-left:auto" href="/inventory">Inventory</a>
+    </div>
+    <div class="card-body" id="stockAlerts">
+      <div class="muted small">Loading…</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(async function () {
+  const el = (sel) => document.querySelector(sel);
+  try {
+    const data = await KB.api("/api/dashboard");
+    const s = data.stats;
+    const set = (key, value) => { const node = el('[data-kpi="' + key + '"]'); if (node) node.textContent = value; };
+    set("today_sales", KB.money(s.today_sales));
+    set("today_count", s.today_count);
+    set("month_sales", KB.money(s.month_sales));
+    set("week_sales", KB.money(s.week_sales));
+    set("outstanding", KB.money(s.outstanding));
+    set("cfb_pending", s.cfb_pending);
+    set("products", s.products);
+    set("customers", s.customers);
+    set("low", (s.inventory.low || 0) + (s.inventory.out || 0));
+
+    const days = s.sales_7_days || [];
+    const max = Math.max.apply(null, days.map((d) => d.total).concat([1]));
+    const total = days.reduce((sum, d) => sum + d.total, 0);
+    el("#chartTotal").textContent = KB.money(total) + " total";
+    el("#salesChart").innerHTML = days.map((d) => {
+      const height = Math.max(3, Math.round((d.total / max) * 100));
+      const label = new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" });
+      return '<div class="bar-col" title="' + KB.esc(d.date) + ' · ' + KB.money(d.total) + '">' +
+        '<div class="bar" style="height:' + height + '%"></div>' +
+        '<div class="bar-label">' + KB.esc(label) + "</div></div>";
+    }).join("");
+
+    const bills = s.recent_bills || [];
+    el("#recentBills").innerHTML = bills.length ? bills.map((b) =>
+      '<tr>' +
+        '<td><a class="cell-title" href="/bill/' + b.id + '">' + KB.esc(b.invoice_no) + '</a><div class="cell-sub">' + KB.esc(b.created_display) + "</div></td>" +
+        '<td>' + KB.esc(b.customer_name) + '</td>' +
+        '<td>' + KB.methodBadge(b.payment_method) + '</td>' +
+        '<td class="num strong">' + KB.money(b.total) + '</td>' +
+        '<td>' + KB.statusBadge(b.payment_status) + '</td>' +
+      '</tr>').join("")
+      : '<tr><td colspan="5" class="muted center" style="padding:26px">No bills yet. <a href="/billing">Create the first one</a>.</td></tr>';
+
+    const low = (s.inventory.low_items || []).concat(s.inventory.out_items || []);
+    el("#stockAlerts").innerHTML = low.length ? low.map((p) =>
+      '<div class="row between" style="padding:8px 0;border-bottom:1px dashed var(--border)">' +
+        '<div class="grow" style="min-width:0"><div class="strong" style="font-size:13.2px">' + KB.esc(p.name) + '</div>' +
+        '<div class="tiny muted">' + KB.esc(p.category) + '</div></div>' +
+        '<span class="badge ' + (Number(p.stock) <= 0 ? "out" : "low") + '">' + (Number(p.stock) <= 0 ? "Out of stock" : p.stock + " left") + "</span>" +
+      "</div>").slice(0, 8).join("")
+      : '<div class="empty" style="padding:18px"><div class="empty-icon"><svg class="icon" style="width:22px;height:22px"><use href="#i-check"/></svg></div><h3>All stocked up</h3><p style="margin:0">No low-stock items right now.</p></div>';
+  } catch (err) {
+    KB.toast(err.message, "error");
+  }
+})();
+</script>
+{% endblock %}

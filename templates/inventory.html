@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Inventory — {{ app_name }}{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+{% block page_sub %}Stock levels, adjustments and movement history{% endblock %}
+
+{% block content %}
+<div class="grid cols-4 mb-2">
+  <div class="card kpi"><div class="kpi-label">Products</div><div class="kpi-value" data-k="products">—</div>
+    <div class="kpi-meta"><span data-k="tracked">0</span> tracked</div>
+    <div class="kpi-icon"><svg class="icon"><use href="#i-box"/></svg></div></div>
+  <div class="card kpi"><div class="kpi-label">Units in stock</div><div class="kpi-value" data-k="units">—</div>
+    <div class="kpi-meta">Across all tracked products</div>
+    <div class="kpi-icon green"><svg class="icon"><use href="#i-layers"/></svg></div></div>
+  <div class="card kpi"><div class="kpi-label">Low stock</div><div class="kpi-value" data-k="low">—</div>
+    <div class="kpi-meta">At or below the alert level</div>
+    <div class="kpi-icon amber"><svg class="icon"><use href="#i-alert"/></svg></div></div>
+  <div class="card kpi"><div class="kpi-label">Out of stock</div><div class="kpi-value" data-k="out">—</div>
+    <div class="kpi-meta">Stock value: <span data-k="stock_value">—</span></div>
+    <div class="kpi-icon rose"><svg class="icon"><use href="#i-x-circle"/></svg></div></div>
+</div>
+
+<div class="tabs">
+  <button class="active" data-tab="levels">Stock levels</button>
+  <button data-tab="history">Movement history</button>
+</div>
+
+<section id="tab-levels">
+  <div class="card">
+    <div class="card-head">
+      <h3>Stock levels</h3>
+      <div class="grow"></div>
+      <div class="search-box" style="max-width:260px">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <input type="search" id="search" placeholder="Search stock…" autocomplete="off">
+      </div>
+      <select id="stockFilter" style="max-width:170px">
+        <option value="">All</option>
+        <option value="low">Low stock</option>
+        <option value="out">Out of stock</option>
+        <option value="ok">Healthy</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Product</th><th>Category</th><th class="num">Stock</th><th class="num">Alert at</th><th>Status</th><th class="right">Quick update</th></tr></thead>
+        <tbody id="stockRows"><tr><td colspan="6" class="muted center" style="padding:26px">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="tab-history" class="hide">
+  <div class="card">
+    <div class="card-head"><h3>Movement history</h3><span class="muted" id="movementCount"></span></div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>When</th><th>Product</th><th>Type</th><th class="num">Change</th><th class="num">Stock after</th><th>Note</th></tr></thead>
+        <tbody id="movementRows"><tr><td colspan="6" class="muted center" style="padding:26px">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  const state = { products: [], movements: [], search: "", filter: "" };
+
+  function statusBadge(p) {
+    if (!p.track_stock) return '<span class="badge neutral">Not tracked</span>';
+    if (p.stock_state === "out") return '<span class="badge out">Out of stock</span>';
+    if (p.stock_state === "low") return '<span class="badge low">Low stock</span>';
+    return '<span class="badge ok">In stock</span>';
+  }
+
+  function renderStock() {
+    const term = state.search.toLowerCase();
+    const rows = state.products.filter((p) => {
+      if (term && !(p.name + " " + p.category + " " + p.sku).toLowerCase().includes(term)) return false;
+      if (state.filter && p.stock_state !== state.filter) return false;
+      return true;
+    });
+    if (!rows.length) {
+      $("#stockRows").innerHTML = '<tr><td colspan="6" class="muted center" style="padding:26px">No products match this filter.</td></tr>';
+      return;
+    }
+    $("#stockRows").innerHTML = rows.map((p) =>
+      '<tr>' +
+        '<td><div class="cell-title">' + KB.esc(p.name) + '</div><div class="cell-sub">' + (p.sku ? "SKU " + KB.esc(p.sku) : "&nbsp;") + "</div></td>" +
+        '<td>' + KB.esc(p.category) + "</td>" +
+        '<td class="num strong">' + (p.track_stock ? p.stock + " " + KB.esc(p.unit) : "—") + "</td>" +
+        '<td class="num muted">' + (p.track_stock ? (p.low_stock_threshold || 5) : "—") + "</td>" +
+        "<td>" + statusBadge(p) + "</td>" +
+        '<td><div class="actions">' +
+          (p.track_stock ? '<button class="btn ghost sm" data-quick="' + p.id + '" data-delta="-1" title="Remove one">−1</button>' +
+          '<button class="btn ghost sm" data-quick="' + p.id + '" data-delta="1" title="Add one">+1</button>' : "") +
+          '<button class="btn subtle sm" data-adjust="' + p.id + '">Adjust</button>' +
+        "</div></td>" +
+      "</tr>").join("");
+  }
+
+  function renderMovements() {
+    $("#movementCount").textContent = state.movements.length + " entries";
+    if (!state.movements.length) {
+      $("#movementRows").innerHTML = '<tr><td colspan="6" class="muted center" style="padding:26px">No stock movements yet.</td></tr>';
+      return;
+    }
+    $("#movementRows").innerHTML = state.movements.map((m) => {
+      const positive = Number(m.delta) > 0;
+      return "<tr>" +
+        '<td class="cell-sub">' + KB.esc(new Date(m.created_at).toLocaleString("en-IN")) + "</td>" +
+        '<td class="cell-title">' + KB.esc(m.product_name) + "</td>" +
+        '<td><span class="badge plain ' + (m.kind === "sale" ? "cfb" : positive ? "ok" : "low") + '">' + KB.esc(m.kind) + "</span></td>" +
+        '<td class="num ' + (positive ? "text-success" : "text-danger") + ' strong">' + (positive ? "+" : "") + m.delta + "</td>" +
+        '<td class="num">' + m.stock_after + "</td>" +
+        '<td class="cell-sub">' + KB.esc(m.note || "—") + "</td>" +
+      "</tr>";
+    }).join("");
+  }
+
+  function openAdjust(product) {
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="row between mb-2"><div><div class="strong">' + KB.esc(product.name) + "</div>" +
+      '<div class="tiny muted">Current: ' + product.stock + " " + KB.esc(product.unit) + "</div></div>" + statusBadge(product) + "</div>" +
+      '<div class="form-grid">' +
+        '<div class="field"><label>Action</label><select id="aAction"><option value="add">Add stock</option><option value="remove">Remove stock</option><option value="set">Set exact stock</option></select></div>' +
+        '<div class="field"><label>Quantity</label><input id="aQty" type="number" min="0" step="1" value="1"></div>' +
+        '<div class="field span-2"><label>Note</label><input id="aNote" type="text" maxlength="150" placeholder="Purchase, damage, recount…"></div>' +
+      "</div>";
+    KB.openModal({
+      title: "Adjust stock", body: body,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: "Apply", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Updating…");
+            try {
+              const data = await KB.api("/api/inventory/adjust", { method: "POST", body: {
+                product_id: product.id, action: $("#aAction").value,
+                quantity: $("#aQty").value, note: $("#aNote").value } });
+              KB.closeModal(); KB.toast(data.message, "success"); load();
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  }
+
+  async function quickAdjust(product, delta) {
+    try {
+      await KB.api("/api/inventory/adjust", { method: "POST", body: {
+        product_id: product.id, action: delta > 0 ? "add" : "remove", quantity: Math.abs(delta), note: "Quick adjustment" } });
+      load();
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  async function load() {
+    try {
+      const data = await KB.api("/api/inventory");
+      state.products = data.products;
+      state.movements = data.movements;
+      const s = data.summary;
+      const set = (k, v) => { const node = $('[data-k="' + k + '"]'); if (node) node.textContent = v; };
+      set("products", s.products); set("tracked", s.tracked); set("units", s.units);
+      set("low", s.low); set("out", s.out); set("stock_value", KB.money(s.stock_value));
+      renderStock(); renderMovements();
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  document.addEventListener("click", (event) => {
+    const adjust = event.target.closest("[data-adjust]");
+    if (adjust) { openAdjust(state.products.find((p) => p.id === adjust.dataset.adjust)); return; }
+    const quick = event.target.closest("[data-quick]");
+    if (quick) {
+      const product = state.products.find((p) => p.id === quick.dataset.quick);
+      if (product) quickAdjust(product, Number(quick.dataset.delta));
+      return;
+    }
+    const tab = event.target.closest("[data-tab]");
+    if (tab) {
+      KB.qsa("[data-tab]").forEach((b) => b.classList.toggle("active", b === tab));
+      $("#tab-levels").classList.toggle("hide", tab.dataset.tab !== "levels");
+      $("#tab-history").classList.toggle("hide", tab.dataset.tab !== "history");
+    }
+  });
+
+  $("#search").addEventListener("input", KB.debounce((e) => { state.search = e.target.value; renderStock(); }, 140));
+  $("#stockFilter").addEventListener("change", (e) => { state.filter = e.target.value; renderStock(); });
+  load();
+})();
+</script>
+{% endblock %}

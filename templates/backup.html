@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}Backup &amp; Restore — {{ app_name }}{% endblock %}
+{% block page_title %}Backup &amp; Restore{% endblock %}
+{% block page_sub %}Protect your products, bills, payments and settings{% endblock %}
+
+{% block content %}
+<div class="split-even mb-2">
+  <div class="card">
+    <div class="card-head"><h3>Export a backup</h3></div>
+    <div class="card-body">
+      <p class="muted small">Download every section of <span class="mono">data.json</span> — products, inventory, customers, bills, payments, coupons, CFB transactions, shop settings and invoice numbering — as a single JSON file.</p>
+      <div class="row wrap mt-2">
+        <a class="btn" href="/api/backup/export"><svg class="icon"><use href="#i-download"/></svg>Download backup</a>
+        <button class="btn ghost" id="createBackup" type="button"><svg class="icon"><use href="#i-save"/></svg>Save copy on server</button>
+      </div>
+      <div class="tiny muted mt-2">Server copies are stored in the <span class="mono">backups/</span> folder. One automatic snapshot is taken each day.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Restore from a file</h3></div>
+    <div class="card-body">
+      <p class="muted small">Upload a KWIC BILL backup. The file is validated and previewed before anything is replaced.</p>
+      <input type="file" id="backupFile" accept="application/json,.json">
+      <div class="row wrap mt-2">
+        <button class="btn ghost" id="previewBtn" type="button">Validate &amp; preview</button>
+        <button class="btn danger" id="restoreBtn" type="button" disabled><svg class="icon"><use href="#i-upload"/></svg>Restore data</button>
+      </div>
+      <div id="preview" class="mt-2"></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Backups on this server</h3>
+    <span class="badge plain neutral" id="count">0</span>
+    <div class="grow"></div>
+    <button class="btn ghost sm" id="refresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>File</th><th>Type</th><th class="num">Size</th><th>Created</th><th class="right">Actions</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="5" class="muted center" style="padding:26px">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card mt-2">
+  <div class="card-head"><h3>How your data is stored</h3></div>
+  <div class="card-body small muted">
+    <p>KWIC BILL uses a single local file, <span class="mono">data.json</span>, as its complete database — no SQL, no external services. Every save is validated and written atomically (temporary file + replace), so an interrupted write cannot corrupt the file.</p>
+    <p>A <span class="mono">.data.lock</span> file serialises concurrent writes, and product images live in <span class="mono">static/uploads/</span> with their paths recorded in <span class="mono">data.json</span>.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  let previewed = null;
+
+  function previewCard(preview, valid, errors) {
+    const s = preview.summary || {};
+    const rows = [
+      ["Shop", preview.shop_name || "—"],
+      ["Exported", preview.exported_at || "—"],
+      ["Products", s.products], ["Customers", s.customers], ["Bills", s.bills],
+      ["Payments", s.payments], ["Coupons", s.coupons], ["CFB transactions", s.cfb_transactions],
+    ];
+    return '<div class="card" style="background:var(--surface-2)"><div class="card-body">' +
+      '<div class="row between mb-2"><strong>' + (valid ? "Backup looks valid" : "Backup rejected") + "</strong>" +
+      '<span class="badge ' + (valid ? "ok" : "out") + '">' + (valid ? "Ready to restore" : "Invalid") + "</span></div>" +
+      '<div class="form-grid" style="gap:6px 16px">' +
+        rows.map(([k, v]) => '<div class="row between small"><span class="muted">' + KB.esc(k) + "</span><strong>" + KB.esc(v) + "</strong></div>").join("") +
+      "</div>" +
+      (errors && errors.length ? '<div class="mt-2 text-danger small">' + errors.map(KB.esc).join("<br>") + "</div>" : "") +
+      '<div class="tiny muted mt-2">Checksum: ' + (preview.checksum_ok ? "verified" : "not present") + " · Sections: " + (preview.sections || []).length + "</div>" +
+      "</div></div>";
+  }
+
+  async function preview() {
+    const file = $("#backupFile").files[0];
+    if (!file) { KB.toast("Choose a backup file first.", "error"); return; }
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const data = await KB.api("/api/backup/preview", { method: "POST", body: form });
+      previewed = file;
+      $("#preview").innerHTML = previewCard(data.preview, data.valid, data.errors);
+      $("#restoreBtn").disabled = !data.valid;
+      if (!data.valid) KB.toast("This file cannot be restored.", "error");
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  async function restore() {
+    if (!previewed) return;
+    if (!(await KB.confirm({ title: "Replace all data?", message: "Restoring replaces the current data with the backup. A snapshot of the current data.json is kept in backups/ first. Continue?", danger: true, confirmText: "Restore now" }))) return;
+    const form = new FormData();
+    form.append("file", previewed);
+    form.append("confirm", "true");
+    try {
+      const data = await KB.api("/api/backup/restore", { method: "POST", body: form });
+      KB.toast(data.message, "success", 6000);
+      $("#restoreBtn").disabled = true;
+      $("#backupFile").value = "";
+      $("#preview").innerHTML = '<div class="badge ok">Restore complete</div>';
+      load();
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  async function load() {
+    try {
+      const data = await KB.api("/api/backup/list");
+      $("#count").textContent = data.backups.length;
+      if (!data.backups.length) {
+        $("#rows").innerHTML = '<tr><td colspan="5" class="muted center" style="padding:26px">No server backups yet.</td></tr>';
+        return;
+      }
+      $("#rows").innerHTML = data.backups.map((b) =>
+        "<tr>" +
+          '<td class="cell-title mono" style="font-size:12.5px">' + KB.esc(b.name) + "</td>" +
+          '<td><span class="badge plain ' + (b.automatic ? "neutral" : "cfb") + '">' + (b.automatic ? "Automatic" : "Manual") + "</span></td>" +
+          '<td class="num">' + (b.size / 1024).toFixed(1) + " KB</td>" +
+          '<td class="cell-sub">' + KB.esc(new Date(b.modified).toLocaleString("en-IN")) + "</td>" +
+          '<td><div class="actions">' +
+            '<a class="btn ghost sm icon-only" href="/api/backup/download/' + encodeURIComponent(b.name) + '" title="Download">' + KB.icon("download") + "</a>" +
+            '<button class="btn subtle sm" data-restore="' + KB.esc(b.name) + '">Restore</button>' +
+            '<button class="btn ghost sm icon-only" data-delete="' + KB.esc(b.name) + '" title="Delete">' + KB.icon("trash") + "</button>" +
+          "</div></td>" +
+        "</tr>").join("");
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  $("#previewBtn").addEventListener("click", preview);
+  $("#restoreBtn").addEventListener("click", restore);
+  $("#backupFile").addEventListener("change", () => { $("#restoreBtn").disabled = true; $("#preview").innerHTML = ""; });
+  $("#createBackup").addEventListener("click", async (event) => {
+    const done = KB.busy(event.currentTarget, "Saving…");
+    try {
+      const data = await KB.api("/api/backup/create", { method: "POST", body: {} });
+      KB.toast(data.message, "success");
+      load();
+    } catch (err) { KB.toast(err.message, "error"); }
+    finally { done(); }
+  });
+  $("#refresh").addEventListener("click", load);
+
+  document.addEventListener("click", async (event) => {
+    const restoreBtn = event.target.closest("[data-restore]");
+    if (restoreBtn) {
+      const name = restoreBtn.dataset.restore;
+      if (!(await KB.confirm({ title: "Restore this backup?", message: "Replace current data with " + name + "?", danger: true, confirmText: "Restore" }))) return;
+      try {
+        const data = await KB.api("/api/backup/restore-file", { method: "POST", body: { name: name, confirm: true } });
+        KB.toast(data.message, "success", 6000); load();
+      } catch (err) { KB.toast(err.message, "error"); }
+      return;
+    }
+    const del = event.target.closest("[data-delete]");
+    if (del) {
+      if (!(await KB.confirm({ title: "Delete backup", message: "Delete " + del.dataset.delete + "?", danger: true, confirmText: "Delete" }))) return;
+      try { await KB.api("/api/backup/" + encodeURIComponent(del.dataset.delete), { method: "DELETE" }); KB.toast("Backup deleted.", "success"); load(); }
+      catch (err) { KB.toast(err.message, "error"); }
+    }
+  });
+
+  load();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}Reports — {{ app_name }}{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block page_sub %}Sales performance, payment mix and best sellers{% endblock %}
+
+{% block content %}
+<div class="card mb-2">
+  <div class="card-body" style="padding:14px 16px">
+    <div class="toolbar">
+      <div class="field" style="max-width:170px"><label for="from">From</label><input type="date" id="from"></div>
+      <div class="field" style="max-width:170px"><label for="to">To</label><input type="date" id="to"></div>
+      <button class="btn" id="apply" type="button" style="align-self:flex-end">Run report</button>
+      <div class="grow"></div>
+      <div class="chip-row" style="align-self:flex-end">
+        <button class="chip" data-range="7">Last 7 days</button>
+        <button class="chip active" data-range="30">Last 30 days</button>
+        <button class="chip" data-range="90">Last 90 days</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="grid cols-4 mb-2">
+  <div class="card kpi"><div class="kpi-label">Total sales</div><div class="kpi-value" data-k="total_sales">—</div>
+    <div class="kpi-meta"><span data-k="bills">0</span> bills</div>
+    <div class="kpi-icon"><svg class="icon"><use href="#i-cash"/></svg></div></div>
+  <div class="card kpi"><div class="kpi-label">Collected</div><div class="kpi-value" data-k="collected">—</div>
+    <div class="kpi-meta">Outstanding: <span data-k="outstanding">—</span></div>
+    <div class="kpi-icon green"><svg class="icon"><use href="#i-wallet"/></svg></div></div>
+  <div class="card kpi"><div class="kpi-label">Average bill</div><div class="kpi-value" data-k="average_bill">—</div>
+    <div class="kpi-meta">Per invoice</div>
+    <div class="kpi-icon amber"><svg class="icon"><use href="#i-chart"/></svg></div></div>
+  <div class="card kpi"><div class="kpi-label">Tax &amp; discounts</div><div class="kpi-value" data-k="total_tax">—</div>
+    <div class="kpi-meta">Discounts: <span data-k="total_discount">—</span></div>
+    <div class="kpi-icon rose"><svg class="icon"><use href="#i-tag"/></svg></div></div>
+</div>
+
+<div class="card mb-2">
+  <div class="card-head"><h3>Daily sales</h3><span class="muted" id="rangeLabel"></span></div>
+  <div class="card-body">
+    <div class="bars" id="chart" style="height:220px"></div>
+    <div class="legend mt-2"><span><i style="background:#4338ca"></i>Daily sales total</span></div>
+  </div>
+</div>
+
+<div class="split-even mb-2">
+  <div class="card">
+    <div class="card-head"><h3>Payment mix</h3></div>
+    <div class="card-body" id="paymentMix"><div class="muted small">Loading…</div></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Top products</h3></div>
+    <div class="table-wrap">
+      <table class="data" style="min-width:360px">
+        <thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Revenue</th></tr></thead>
+        <tbody id="topProducts"><tr><td colspan="3" class="muted center" style="padding:20px">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="split-main">
+  <div class="card">
+    <div class="card-head"><h3>Invoices in range</h3></div>
+    <div class="table-wrap">
+      <table class="data" style="min-width:460px">
+        <thead><tr><th>Invoice</th><th>Date</th><th class="num">Total</th><th>Status</th></tr></thead>
+        <tbody id="recent"><tr><td colspan="4" class="muted center" style="padding:20px">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Coupon usage</h3></div>
+    <div class="card-body" id="coupons"><div class="muted small">Loading…</div></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  const today = new Date();
+  const iso = (d) => d.toISOString().slice(0, 10);
+
+  function setRange(days) {
+    const end = new Date();
+    const start = new Date();
+    start.setDate(end.getDate() - (days - 1));
+    $("#from").value = iso(start);
+    $("#to").value = iso(end);
+    KB.qsa("[data-range]").forEach((chip) => chip.classList.toggle("active", Number(chip.dataset.range) === days));
+  }
+
+  function render(report) {
+    const set = (k, v) => { const node = $('[data-k="' + k + '"]'); if (node) node.textContent = v; };
+    set("total_sales", KB.money(report.total_sales));
+    set("bills", report.bills);
+    set("collected", KB.money(report.collected));
+    set("outstanding", KB.money(report.outstanding));
+    set("average_bill", KB.money(report.average_bill));
+    set("total_tax", KB.money(report.total_tax));
+    set("total_discount", KB.money(report.total_discount));
+    $("#rangeLabel").textContent = report.start + " → " + report.end;
+
+    const days = report.by_day || [];
+    if (!days.length) {
+      $("#chart").innerHTML = '<div class="muted small" style="margin:auto">No sales in this period.</div>';
+    } else {
+      const max = Math.max.apply(null, days.map((d) => d.total).concat([1]));
+      $("#chart").innerHTML = days.map((d) => {
+        const height = Math.max(3, Math.round((d.total / max) * 100));
+        const label = new Date(d.date + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+        return '<div class="bar-col" title="' + d.date + " · " + KB.money(d.total) + '">' +
+          '<div class="bar" style="height:' + height + '%"></div>' +
+          '<div class="bar-label">' + label + "</div></div>";
+      }).join("");
+    }
+
+    const methods = Object.keys(report.by_method || {});
+    $("#paymentMix").innerHTML = methods.length ? methods.map((m) => {
+      const row = report.by_method[m];
+      const share = report.total_sales ? Math.round((row.total / report.total_sales) * 100) : 0;
+      return '<div class="mb-2"><div class="row between small"><span>' + KB.methodBadge(m) + "</span>" +
+        '<span class="strong">' + KB.money(row.total) + "</span></div>" +
+        '<div class="progress mt-1"><span style="width:' + share + "%;background:" + (m === "cfb" ? "#0ea5e9" : "#4338ca") + '"></span></div>' +
+        '<div class="tiny muted mt-1">' + row.count + " bills · " + share + "% of sales · " + KB.money(row.paid) + " collected</div></div>";
+    }).join("") : '<div class="muted small">No payments in this period.</div>';
+
+    const top = report.top_products || [];
+    $("#topProducts").innerHTML = top.length ? top.map((p) =>
+      "<tr><td class=\"cell-title\">" + KB.esc(p.name) + '</td><td class="num">' + KB.qty(p.qty) +
+      '</td><td class="num strong">' + KB.money(p.revenue) + "</td></tr>").join("")
+      : '<tr><td colspan="3" class="muted center" style="padding:20px">No product sales.</td></tr>';
+
+    const recent = report.recent || [];
+    $("#recent").innerHTML = recent.length ? recent.map((b) =>
+      "<tr><td><a class=\"cell-title\" href=\"/bill/" + b.id + '">' + KB.esc(b.invoice_no) + "</a></td>" +
+      '<td class="cell-sub">' + KB.esc(b.created_display) + '</td>' +
+      '<td class="num">' + KB.money(b.total) + "</td>" +
+      "<td>" + KB.statusBadge(b.payment_status) + "</td></tr>").join("")
+      : '<tr><td colspan="4" class="muted center" style="padding:20px">No invoices.</td></tr>';
+
+    const coupons = Object.keys(report.coupons || {});
+    $("#coupons").innerHTML = coupons.length ? coupons.map((code) => {
+      const row = report.coupons[code];
+      return '<div class="row between" style="padding:8px 0;border-bottom:1px dashed var(--border)">' +
+        '<div><div class="strong mono" style="font-size:13px">' + KB.esc(code) + '</div><div class="tiny muted">' + row.uses + " uses</div></div>" +
+        '<span class="strong text-success">-' + KB.money(row.discount) + "</span></div>";
+    }).join("") : '<div class="muted small">No coupons redeemed in this period.</div>';
+  }
+
+  async function load() {
+    try {
+      const params = new URLSearchParams({ from: $("#from").value, to: $("#to").value });
+      const data = await KB.api("/api/reports?" + params.toString());
+      render(data.report);
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  document.addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-range]");
+    if (chip) { setRange(Number(chip.dataset.range)); load(); }
+  });
+  $("#apply").addEventListener("click", load);
+  setRange(30);
+  load();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} — {{ app_name }}{% endblock %}
+{% block page_title %}Something went wrong{% endblock %}
+{% block page_sub %}Error {{ code }}{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:520px;margin:30px auto">
+  <div class="card-body center" style="padding:36px">
+    <div style="font-size:3rem;font-weight:800;letter-spacing:-.04em;color:var(--primary)">{{ code }}</div>
+    <h2 style="margin-top:6px">{{ message }}</h2>
+    <p class="muted small">You can go back to the dashboard and try again.</p>
+    <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">
+      <a class="btn ghost" href="/bills">Bill history</a>
+      <a class="btn" href="/">Dashboard</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

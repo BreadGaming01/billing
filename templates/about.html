@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}About — {{ app_name }}{% endblock %}
+{% block page_title %}About {{ app_name }}{% endblock %}
+{% block page_sub %}{{ app_tagline }} · version {{ version }}{% endblock %}
+
+{% block content %}
+<div class="split-main">
+  <div class="card">
+    <div class="card-body">
+      <div class="row" style="gap:14px">
+        <div class="brand-mark" style="width:56px;height:56px;flex-basis:56px;font-size:19px;border-radius:16px">KB</div>
+        <div>
+          <h2 style="font-size:1.4rem">{{ app_name }}</h2>
+          <div class="muted">Quick Bill — billing, inventory and CFB payments</div>
+        </div>
+      </div>
+      <p class="mt-2 muted small">KWIC BILL is a complete, offline-first billing application for small shops. It runs on Flask, stores everything in one local <span class="mono">data.json</span> file, and prints compact, ink-friendly invoices in A4, A5, 80&nbsp;mm and 58&nbsp;mm formats.</p>
+      <div class="grid cols-2 mt-2" style="gap:10px">
+        <div class="card card-pad"><div class="tiny muted">Products</div><div class="strong" style="font-size:18px">{{ stats.products }}</div></div>
+        <div class="card card-pad"><div class="tiny muted">Bills</div><div class="strong" style="font-size:18px">{{ stats.bills }}</div></div>
+        <div class="card card-pad"><div class="tiny muted">Customers</div><div class="strong" style="font-size:18px">{{ stats.customers }}</div></div>
+        <div class="card card-pad"><div class="tiny muted">data.json size</div><div class="strong" style="font-size:18px">{{ (stats.data_size / 1024) | round(1) }} KB</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Technology</h3></div>
+    <div class="card-body">
+      <div class="row between small mb-1"><span class="muted">Backend</span><strong>Python · Flask</strong></div>
+      <div class="row between small mb-1"><span class="muted">Frontend</span><strong>HTML · CSS · Vanilla JS</strong></div>
+      <div class="row between small mb-1"><span class="muted">Database</span><strong class="mono">data.json</strong></div>
+      <div class="row between small mb-1"><span class="muted">QR codes</span><strong>Python qrcode</strong></div>
+      <div class="row between small mb-1"><span class="muted">Payments</span><strong>CFB (BRAD)</strong></div>
+      <div class="row between small mb-1"><span class="muted">Currency</span><strong>{{ currency }} INR</strong></div>
+      <div class="row between small"><span class="muted">Version</span><strong>{{ version }}</strong></div>
+      <hr class="divider">
+      <div class="tiny muted">No SQL databases, no ORMs, no external storage. All data stays in this folder.</div>
+    </div>
+  </div>
+</div>
+
+<div class="grid cols-3 mt-2">
+  <div class="card">
+    <div class="card-head"><h3>Billing</h3></div>
+    <div class="card-body small muted">
+      <ul style="padding-left:16px;margin:0">
+        <li>Product search and category filters</li>
+        <li>Quantity controls and custom items</li>
+        <li>Coupons, percentage and fixed discounts</li>
+        <li>Automatic tax and totals</li>
+        <li>Cash with change calculation</li>
+        <li>Unique invoice numbers (KB-YYYY-0001)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Printing</h3></div>
+    <div class="card-body small muted">
+      <ul style="padding-left:16px;margin:0">
+        <li>A4 and A5 compact top-left layout</li>
+        <li>80 mm and 58 mm thermal receipts</li>
+        <li>Browser print with preview</li>
+        <li>PDF download generated in Python</li>
+        <li>Reprint any saved bill</li>
+        <li>Low-ink, high-contrast styling</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Payments</h3></div>
+    <div class="card-body small muted">
+      <ul style="padding-left:16px;margin:0">
+        <li>CFB Pay via redirect</li>
+        <li>CFB QR code from the real payment URL</li>
+        <li>Server-side verification only</li>
+        <li>Duplicate payment protection</li>
+        <li>INR to BRAD conversion</li>
+        <li>Cash, partial and pending states</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="card mt-2">
+  <div class="card-head"><h3>Keyboard &amp; workflow tips</h3></div>
+  <div class="card-body small muted">
+    <p><strong>Fast billing:</strong> open New Bill, type part of a product name, press a product tile to add it, then press <span class="mono">Exact</span> in the cash field and create the bill.</p>
+    <p><strong>Reprints:</strong> Bill History keeps every invoice — open one and choose A4, A5, 80 mm, 58 mm, print or PDF.</p>
+    <p><strong>Safety:</strong> take a backup from Backup &amp; Restore before big changes. The app also snapshots data.json automatically once a day.</p>
+  </div>
+</div>
+{% endblock %}

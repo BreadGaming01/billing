@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block title %}Products — {{ app_name }}{% endblock %}
+{% block page_title %}Products{% endblock %}
+{% block page_sub %}Manage your catalogue, prices and product discounts{% endblock %}
+
+{% block content %}
+<div class="card mb-2">
+  <div class="card-body" style="padding:14px 16px">
+    <div class="toolbar">
+      <div class="search-box">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <input type="search" id="search" placeholder="Search products…" autocomplete="off">
+      </div>
+      <select id="categoryFilter" style="max-width:200px"><option value="">All categories</option></select>
+      <select id="statusFilter" style="max-width:170px">
+        <option value="">All statuses</option>
+        <option value="active">Active only</option>
+        <option value="inactive">Disabled</option>
+        <option value="low">Low / out of stock</option>
+      </select>
+      <div class="grow"></div>
+      <button class="btn ghost" id="manageCategories" type="button"><svg class="icon"><use href="#i-tag"/></svg>Categories</button>
+      <button class="btn" id="addProduct" type="button"><svg class="icon"><use href="#i-plus"/></svg>Add product</button>
+    </div>
+  </div>
+</div>
+
+<div class="row between mb-2" style="padding:0 2px">
+  <div class="muted small" id="resultCount">Loading…</div>
+</div>
+
+<div class="product-grid" id="grid"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  const state = { products: [], categories: [], search: "", category: "", status: "" };
+
+  function stockBadge(p) {
+    if (!p.track_stock) return '<span class="badge neutral plain">No stock tracking</span>';
+    if (p.stock_state === "out") return '<span class="badge out">Out of stock</span>';
+    if (p.stock_state === "low") return '<span class="badge low">' + p.stock + " left</span>";
+    return '<span class="badge ok">' + p.stock + " " + KB.esc(p.unit) + "</span>";
+  }
+
+  function render() {
+    const term = state.search.toLowerCase();
+    let rows = state.products.filter((p) => {
+      if (state.category && p.category !== state.category) return false;
+      if (state.status === "active" && !p.active) return false;
+      if (state.status === "inactive" && p.active) return false;
+      if (state.status === "low" && !(p.stock_state === "low" || p.stock_state === "out")) return false;
+      if (term && !(p.name + " " + p.sku + " " + p.category + " " + p.description).toLowerCase().includes(term)) return false;
+      return true;
+    });
+    $("#resultCount").textContent = rows.length + (rows.length === 1 ? " product" : " products");
+    if (!rows.length) {
+      $("#grid").innerHTML = '<div class="card empty" style="grid-column:1/-1">' +
+        '<div class="empty-icon"><svg class="icon" style="width:22px;height:22px"><use href="#i-box"/></svg></div>' +
+        "<h3>No products yet</h3><p>Add your first product, or load a sample catalogue to explore the app.</p>" +
+        '<div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">' +
+        '<button class="btn" type="button" id="emptyAdd"><svg class="icon"><use href="#i-plus"/></svg>Add product</button>' +
+        '<button class="btn ghost" type="button" id="emptySample">Load sample data</button></div></div>';
+      const btn = $("#emptyAdd"); if (btn) btn.addEventListener("click", () => openForm());
+      const sample = $("#emptySample");
+      if (sample) sample.addEventListener("click", async () => {
+        const restore = KB.busy(sample, "Loading…");
+        try {
+          const data = await KB.api("/api/demo/seed", { method: "POST", body: {} });
+          KB.toast(data.message, "success"); load();
+        } catch (err) { KB.toast(err.message, "error"); }
+        finally { restore(); }
+      });
+      return;
+    }
+    $("#grid").innerHTML = rows.map((p) => {
+      const thumb = p.image
+        ? '<img src="' + KB.esc(p.image) + '" alt="' + KB.esc(p.name) + '" loading="lazy">'
+        : KB.esc(KB.initials(p.name));
+      const price = p.discount_percent > 0
+        ? KB.money(p.effective_price) + '<span class="strike">' + KB.money(p.price) + "</span>"
+        : KB.money(p.price);
+      return '<article class="product-card">' +
+        '<div class="product-thumb">' + thumb +
+          '<span class="stock-flag">' + (p.active ? "" : '<span class="badge neutral">Disabled</span>') + "</span>" +
+        "</div>" +
+        '<div class="product-info">' +
+          '<div class="product-cat">' + KB.esc(p.category) + "</div>" +
+          '<div class="product-name">' + KB.esc(p.name) + "</div>" +
+          '<div class="product-price">' + price + "</div>" +
+          '<div class="row" style="gap:6px;margin-top:4px">' + stockBadge(p) +
+            (p.discount_percent > 0 ? '<span class="badge cfb plain">-' + p.discount_percent + "%</span>" : "") + "</div>" +
+          '<div class="product-actions">' +
+            '<button class="btn ghost sm grow" data-edit="' + p.id + '" type="button">' + KB.icon("edit") + "Edit</button>" +
+            '<button class="btn ghost sm" data-stock="' + p.id + '" type="button" title="Update stock">' + KB.icon("layers") + "</button>" +
+            '<button class="btn ghost sm" data-delete="' + p.id + '" type="button" title="Delete">' + KB.icon("trash") + "</button>" +
+          "</div>" +
+        "</div></article>";
+    }).join("");
+  }
+
+  function renderFilters() {
+    const select = $("#categoryFilter");
+    const current = select.value;
+    select.innerHTML = '<option value="">All categories</option>' + state.categories.map((c) =>
+      '<option value="' + KB.esc(c) + '">' + KB.esc(c) + "</option>").join("");
+    select.value = current;
+  }
+
+  function openForm(product) {
+    const p = product || {};
+    const cats = state.categories.map((c) => '<option value="' + KB.esc(c) + '"' + (p.category === c ? " selected" : "") + ">" + KB.esc(c) + "</option>").join("");
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="form-grid">' +
+        '<div class="field span-2"><label>Product name *</label><input id="fName" type="text" maxlength="120" value="' + KB.esc(p.name || "") + '"></div>' +
+        '<div class="field"><label>Category</label><select id="fCategory">' + cats + "</select></div>" +
+        '<div class="field"><label>Unit</label><select id="fUnit">' +
+          ["pcs","kg","g","l","ml","box","pack","dozen","mtr"].map((u) => '<option' + (p.unit === u ? " selected" : "") + ">" + u + "</option>").join("") +
+        "</select></div>" +
+        '<div class="field"><label>Selling price ({{ currency }}) *</label><input id="fPrice" type="number" min="0" step="0.01" value="' + (p.price || 0) + '"></div>' +
+        '<div class="field"><label>Cost price ({{ currency }})</label><input id="fCost" type="number" min="0" step="0.01" value="' + (p.cost_price || 0) + '"></div>' +
+        '<div class="field"><label>Product discount (%)</label><input id="fDiscount" type="number" min="0" max="100" step="0.01" value="' + (p.discount_percent || 0) + '"></div>' +
+        '<div class="field"><label>Stock quantity</label><input id="fStock" type="number" min="0" step="1" value="' + (p.stock || 0) + '"></div>' +
+        '<div class="field"><label>Low-stock alert at</label><input id="fThreshold" type="number" min="0" step="1" value="' + (p.low_stock_threshold || 0) + '"></div>' +
+        '<div class="field"><label>SKU</label><input id="fSku" type="text" maxlength="40" value="' + KB.esc(p.sku || "") + '"></div>' +
+        '<div class="field span-2"><label>Description</label><textarea id="fDesc" rows="2" maxlength="600">' + KB.esc(p.description || "") + "</textarea></div>" +
+        '<div class="field span-2"><label>Product image</label><input id="fImage" type="file" accept="image/*">' +
+          (p.image ? '<div class="tiny muted">Current image will be kept unless you choose a new one.</div>' : "") + "</div>" +
+        '<div class="field"><label class="check"><input type="checkbox" id="fActive"' + (p.active === false ? "" : " checked") + ">Active / billable</label></div>" +
+        '<div class="field"><label class="check"><input type="checkbox" id="fTrack"' + (p.track_stock === false ? "" : " checked") + ">Track stock</label></div>" +
+      "</div>";
+    KB.openModal({
+      title: product ? "Edit product" : "Add product", body: body, wide: true,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: product ? "Save changes" : "Create product", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Saving…");
+            try {
+              const payload = {
+                name: $("#fName").value, category: $("#fCategory").value, unit: $("#fUnit").value,
+                price: $("#fPrice").value, cost_price: $("#fCost").value,
+                discount_percent: $("#fDiscount").value, stock: $("#fStock").value,
+                low_stock_threshold: $("#fThreshold").value, sku: $("#fSku").value,
+                description: $("#fDesc").value, active: $("#fActive").checked,
+                track_stock: $("#fTrack").checked,
+              };
+              let data;
+              if (product) {
+                data = await KB.api("/api/products/" + product.id, { method: "PUT", body: payload });
+              } else {
+                data = await KB.api("/api/products", { method: "POST", body: payload });
+              }
+              const file = $("#fImage").files[0];
+              if (file) {
+                const form = new FormData();
+                form.append("image", file);
+                await KB.api("/api/products/" + data.product.id + "/image", { method: "POST", body: form });
+              }
+              KB.closeModal(); KB.toast(data.message, "success"); load();
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  }
+
+  function openStock(product) {
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="row between mb-2"><div><div class="strong">' + KB.esc(product.name) + "</div>" +
+      '<div class="tiny muted">Current stock: ' + product.stock + " " + KB.esc(product.unit) + "</div></div>" + stockBadge(product) + "</div>" +
+      '<div class="form-grid">' +
+        '<div class="field"><label>Action</label><select id="sAction"><option value="add">Add stock</option><option value="remove">Remove stock</option><option value="set">Set exact stock</option></select></div>' +
+        '<div class="field"><label>Quantity</label><input id="sQty" type="number" min="0" step="1" value="1"></div>' +
+        '<div class="field span-2"><label>Note</label><input id="sNote" type="text" maxlength="150" placeholder="Optional reason"></div>' +
+      "</div>";
+    KB.openModal({
+      title: "Update stock", body: body, narrow: false,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: "Apply", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Updating…");
+            try {
+              const data = await KB.api("/api/inventory/adjust", { method: "POST", body: {
+                product_id: product.id, action: $("#sAction").value,
+                quantity: $("#sQty").value, note: $("#sNote").value } });
+              KB.closeModal(); KB.toast(data.message, "success"); load();
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  }
+
+  async function openCategories() {
+    let categories = [];
+    try {
+      const data = await KB.api("/api/categories");
+      categories = data.categories;
+    } catch (err) { KB.toast(err.message, "error"); return; }
+    const body = document.createElement("div");
+    const list = categories.map((c) =>
+      '<div class="row between" style="padding:8px 0;border-bottom:1px dashed var(--border)">' +
+      '<span class="strong">' + KB.esc(c.name) + ' <span class="tiny muted">(' + (c.product_count || 0) + ")</span></span>" +
+      (c.name === "General" ? '<span class="tiny muted">Default</span>'
+        : '<button class="link-btn danger" data-delcat="' + KB.esc(c.id) + '">Delete</button>') + "</div>").join("");
+    body.innerHTML = '<div class="row mb-2" style="gap:8px"><input id="newCat" type="text" placeholder="New category name" class="grow">' +
+      '<button class="btn" id="addCatBtn" type="button">Add</button></div>' +
+      '<div class="tiny muted mb-2">Deleting a category moves its products to General.</div>' + list;
+    KB.openModal({ title: "Categories", body: body, narrow: true, footer: [{ label: "Done", className: "ghost" }] });
+    body.querySelector("#addCatBtn").addEventListener("click", async () => {
+      const name = body.querySelector("#newCat").value.trim();
+      if (!name) { KB.toast("Enter a category name.", "error"); return; }
+      try {
+        await KB.api("/api/categories", { method: "POST", body: { name: name } });
+        KB.closeModal(); KB.toast("Category added.", "success"); load();
+      } catch (err) { KB.toast(err.message, "error"); }
+    });
+    body.addEventListener("click", async (event) => {
+      const btn = event.target.closest("[data-delcat]");
+      if (!btn) return;
+      if (!(await KB.confirm({ title: "Delete category", message: "Delete this category? Its products will move to General.", danger: true, confirmText: "Delete" }))) return;
+      try {
+        const data = await KB.api("/api/categories/" + encodeURIComponent(btn.dataset.delcat), { method: "DELETE" });
+        KB.toast(data.message, "success"); KB.closeModal(); load();
+      } catch (err) { KB.toast(err.message, "error"); }
+    });
+  }
+
+  async function load() {
+    try {
+      const data = await KB.api("/api/products");
+      state.products = data.products;
+      state.categories = data.categories;
+      renderFilters(); render();
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  document.addEventListener("click", async (event) => {
+    const edit = event.target.closest("[data-edit]");
+    if (edit) { openForm(state.products.find((p) => p.id === edit.dataset.edit)); return; }
+    const stock = event.target.closest("[data-stock]");
+    if (stock) { openStock(state.products.find((p) => p.id === stock.dataset.stock)); return; }
+    const del = event.target.closest("[data-delete]");
+    if (del) {
+      const product = state.products.find((p) => p.id === del.dataset.delete);
+      if (!product) return;
+      if (!(await KB.confirm({ title: "Delete product", message: "Delete '" + product.name + "'? Past bills keep their item snapshots.", danger: true, confirmText: "Delete" }))) return;
+      try { const data = await KB.api("/api/products/" + product.id, { method: "DELETE" }); KB.toast(data.message, "success"); load(); }
+      catch (err) { KB.toast(err.message, "error"); }
+    }
+  });
+
+  $("#search").addEventListener("input", KB.debounce((e) => { state.search = e.target.value; render(); }, 140));
+  $("#categoryFilter").addEventListener("change", (e) => { state.category = e.target.value; render(); });
+  $("#statusFilter").addEventListener("change", (e) => { state.status = e.target.value; render(); });
+  $("#addProduct").addEventListener("click", () => openForm());
+  $("#manageCategories").addEventListener("click", openCategories);
+  load();
+})();
+</script>
+{% endblock %}

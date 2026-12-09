@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Coupons — {{ app_name }}{% endblock %}
+{% block page_title %}Coupons &amp; Discounts{% endblock %}
+{% block page_sub %}Percentage and fixed-value coupon codes with expiry rules{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-head">
+    <h3>Coupon codes</h3>
+    <span class="badge plain neutral" id="count">0</span>
+    <div class="grow"></div>
+    <button class="btn" id="addCoupon" type="button"><svg class="icon"><use href="#i-plus"/></svg>New coupon</button>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Code</th><th>Discount</th><th>Conditions</th><th>Used</th><th>Status</th><th class="right">Actions</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6" class="muted center" style="padding:26px">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid cols-3 mt-2">
+  <div class="card card-pad">
+    <div class="row" style="gap:10px"><div class="kpi-icon" style="position:static"><svg class="icon"><use href="#i-tag"/></svg></div>
+      <div><div class="strong">Percentage coupons</div><div class="tiny muted">Take a % off the subtotal, optionally capped.</div></div></div>
+  </div>
+  <div class="card card-pad">
+    <div class="row" style="gap:10px"><div class="kpi-icon green" style="position:static"><svg class="icon"><use href="#i-cash"/></svg></div>
+      <div><div class="strong">Fixed coupons</div><div class="tiny muted">Take a flat {{ currency }} amount off the bill.</div></div></div>
+  </div>
+  <div class="card card-pad">
+    <div class="row" style="gap:10px"><div class="kpi-icon amber" style="position:static"><svg class="icon"><use href="#i-clock"/></svg></div>
+      <div><div class="strong">Rules enforced</div><div class="tiny muted">Minimum spend, expiry date and usage limits.</div></div></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  let coupons = [];
+
+  function statusBadge(c) {
+    if (c.status === "expired") return '<span class="badge out">Expired</span>';
+    if (c.status === "exhausted") return '<span class="badge low">Limit reached</span>';
+    if (c.status === "disabled") return '<span class="badge neutral">Disabled</span>';
+    return '<span class="badge ok">Active</span>';
+  }
+
+  function render() {
+    $("#count").textContent = coupons.length;
+    if (!coupons.length) {
+      $("#rows").innerHTML = '<tr><td colspan="6"><div class="empty">' +
+        '<div class="empty-icon"><svg class="icon" style="width:22px;height:22px"><use href="#i-tag"/></svg></div>' +
+        "<h3>No coupons yet</h3><p>Create a coupon to run a promotion.</p>" +
+        '<button class="btn" id="emptyAdd" type="button">New coupon</button></div></td></tr>';
+      const btn = $("#emptyAdd"); if (btn) btn.addEventListener("click", () => openForm());
+      return;
+    }
+    $("#rows").innerHTML = coupons.map((c) => {
+      const value = c.type === "percent" ? c.value + "%" : KB.money(c.value);
+      const conditions = [
+        c.min_purchase > 0 ? "Min " + KB.money(c.min_purchase) : "",
+        c.max_discount > 0 ? "Max " + KB.money(c.max_discount) : "",
+        c.expires_on ? "Expires " + c.expires_on : "No expiry",
+      ].filter(Boolean).join(" · ");
+      return "<tr>" +
+        '<td><div class="cell-title mono" style="font-size:13.5px">' + KB.esc(c.code) + "</div>" +
+          '<div class="cell-sub">' + KB.esc(c.description || "") + "</div></td>" +
+        '<td><span class="strong">' + value + "</span> " + (c.type === "percent" ? '<span class="tiny muted">off</span>' : "") + "</td>" +
+        '<td class="cell-sub">' + KB.esc(conditions) + "</td>" +
+        '<td class="cell-sub">' + c.used_count + (c.usage_limit ? " / " + c.usage_limit : "") + "</td>" +
+        "<td>" + statusBadge(c) + "</td>" +
+        '<td><div class="actions">' +
+          '<button class="btn ghost sm icon-only" data-edit="' + c.id + '" title="Edit">' + KB.icon("edit") + "</button>" +
+          '<button class="btn ghost sm icon-only" data-delete="' + c.id + '" title="Delete">' + KB.icon("trash") + "</button>" +
+        "</div></td>" +
+      "</tr>";
+    }).join("");
+  }
+
+  function openForm(coupon) {
+    const c = coupon || { type: "percent", active: true, value: "" };
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="form-grid">' +
+        '<div class="field"><label>Coupon code *</label><input id="kCode" type="text" maxlength="30" value="' + KB.esc(c.code || "") + '" placeholder="SAVE10" style="text-transform:uppercase"></div>' +
+        '<div class="field"><label>Type</label><select id="kType">' +
+          '<option value="percent"' + (c.type === "percent" ? " selected" : "") + ">Percentage off</option>" +
+          '<option value="fixed"' + (c.type === "fixed" ? " selected" : "") + ">Fixed amount off</option></select></div>" +
+        '<div class="field"><label>Value *</label><input id="kValue" type="number" min="0" step="0.01" value="' + (c.value || "") + '"></div>' +
+        '<div class="field"><label>Minimum purchase ({{ currency }})</label><input id="kMin" type="number" min="0" step="0.01" value="' + (c.min_purchase || 0) + '"></div>' +
+        '<div class="field"><label>Maximum discount (0 = no cap)</label><input id="kMax" type="number" min="0" step="0.01" value="' + (c.max_discount || 0) + '"></div>' +
+        '<div class="field"><label>Expiry date</label><input id="kExpiry" type="date" value="' + KB.esc(c.expires_on || "") + '"></div>' +
+        '<div class="field"><label>Usage limit (0 = unlimited)</label><input id="kLimit" type="number" min="0" step="1" value="' + (c.usage_limit || 0) + '"></div>' +
+        '<div class="field"><label>Description</label><input id="kDesc" type="text" maxlength="200" value="' + KB.esc(c.description || "") + '"></div>' +
+        '<div class="field span-2"><label class="check"><input type="checkbox" id="kActive"' + (c.active === false ? "" : " checked") + ">Coupon is active</label></div>" +
+      "</div>";
+    KB.openModal({
+      title: coupon ? "Edit coupon" : "New coupon", body: body,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: coupon ? "Save changes" : "Create coupon", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Saving…");
+            try {
+              const payload = {
+                code: $("#kCode").value, type: $("#kType").value, value: $("#kValue").value,
+                min_purchase: $("#kMin").value, max_discount: $("#kMax").value,
+                expires_on: $("#kExpiry").value, usage_limit: $("#kLimit").value,
+                description: $("#kDesc").value, active: $("#kActive").checked,
+              };
+              const data = coupon
+                ? await KB.api("/api/coupons/" + coupon.id, { method: "PUT", body: payload })
+                : await KB.api("/api/coupons", { method: "POST", body: payload });
+              KB.closeModal(); KB.toast(data.message, "success"); load();
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  }
+
+  async function load() {
+    try {
+      const data = await KB.api("/api/coupons");
+      coupons = data.coupons;
+      render();
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  document.addEventListener("click", async (event) => {
+    const edit = event.target.closest("[data-edit]");
+    if (edit) { openForm(coupons.find((c) => c.id === edit.dataset.edit)); return; }
+    const del = event.target.closest("[data-delete]");
+    if (del) {
+      const coupon = coupons.find((c) => c.id === del.dataset.delete);
+      if (!(await KB.confirm({ title: "Delete coupon", message: "Delete coupon " + coupon.code + "?", danger: true, confirmText: "Delete" }))) return;
+      try { const data = await KB.api("/api/coupons/" + coupon.id, { method: "DELETE" }); KB.toast(data.message, "success"); load(); }
+      catch (err) { KB.toast(err.message, "error"); }
+    }
+  });
+
+  $("#addCoupon").addEventListener("click", () => openForm());
+  load();
+})();
+</script>
+{% endblock %}

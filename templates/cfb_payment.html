@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% block title %}CFB Payment — {{ bill.invoice_no }}{% endblock %}
+{% block page_title %}CFB Payment{% endblock %}
+{% block page_sub %}Invoice {{ bill.invoice_no }} · {{ bill.customer_name }}{% endblock %}
+{% block header_actions %}
+<a class="btn ghost sm" href="/bill/{{ bill.id }}"><svg class="icon"><use href="#i-receipt"/></svg>Invoice</a>
+{% endblock %}
+
+{% block content %}
+<div class="split-pay" id="payLayout">
+  <div class="col" style="gap:14px">
+    <div class="amount-hero">
+      <div class="label">Amount payable</div>
+      <div class="value">{{ bill.total | amt }}</div>
+      <div class="sub">≈ <span id="bradHero">{{ '%.2f' | format(brad) }}</span> BRAD at 1 {{ currency }} = {{ rate }} BRAD</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Invoice summary</h3>
+        {% if bill.payment_status == 'paid' %}<span class="badge paid" style="margin-left:auto">Paid</span>
+        {% elif bill.payment_status == 'partial' %}<span class="badge partial" style="margin-left:auto">Partial</span>
+        {% else %}<span class="badge pending" style="margin-left:auto">Pending</span>{% endif %}
+      </div>
+      <div class="card-body">
+        <div class="row between small mb-1"><span class="muted">Invoice</span><strong>{{ bill.invoice_no }}</strong></div>
+        <div class="row between small mb-1"><span class="muted">Customer</span><strong>{{ bill.customer_name }}</strong></div>
+        <div class="row between small mb-1"><span class="muted">Items</span><strong>{{ bill.item_count }}</strong></div>
+        <div class="row between small mb-1"><span class="muted">Subtotal</span><strong>{{ bill.subtotal | amt }}</strong></div>
+        {% if bill.tax_amount > 0 %}<div class="row between small mb-1"><span class="muted">{{ bill.tax_name }} {{ '%g' | format(bill.tax_rate) }}%</span><strong>{{ bill.tax_amount | amt }}</strong></div>{% endif %}
+        <div class="row between small mb-1"><span class="muted">Total</span><strong>{{ bill.total | amt }}</strong></div>
+        <div class="row between small"><span class="muted">Balance</span><strong class="{{ 'text-warning' if bill.balance > 0 else 'text-success' }}">{{ bill.balance | amt }}</strong></div>
+        <hr class="divider" style="margin:12px 0">
+        <div class="row between small"><span class="muted">BRAD amount</span><strong>{{ '%.2f' | format(brad) }} BRAD</strong></div>
+        <div class="tiny muted mt-1">Conversion rate 1 {{ currency }} = {{ rate }} BRAD (Settings → General).</div>
+      </div>
+    </div>
+
+    {% if cfb_cfg.sandbox_mode %}
+    <div class="card" style="border-color:#fcd34d;background:#fffbeb">
+      <div class="card-body small" style="color:#92400e">
+        <strong>Sandbox mode is on.</strong> CFB requests are served by the local simulator so you can test the full flow. Turn it off in Settings → CFB before going live.
+      </div>
+    </div>
+    {% elif not cfb_cfg.api_key_set or not cfb_cfg.base_url %}
+    <div class="card" style="border-color:#fca5a5;background:#fef2f2">
+      <div class="card-body small" style="color:#991b1b">
+        <strong>CFB is not configured.</strong> Add the CFB Base URL and API key in <a href="/settings#cfb">Settings → CFB payments</a> to enable payment.
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col" style="gap:14px">
+    <div class="card" id="paidBanner" style="{{ '' if bill.payment_status == 'paid' else 'display:none' }}">
+      <div class="card-body center" style="padding:26px">
+        <div class="empty-icon" style="background:var(--success-soft);color:var(--success);width:56px;height:56px;margin:0 auto 10px">
+          <svg class="icon" style="width:26px;height:26px"><use href="#i-check"/></svg>
+        </div>
+        <h2>Payment received</h2>
+        <p class="muted small">Invoice {{ bill.invoice_no }} is fully paid and verified with CFB.</p>
+        <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">
+          <a class="btn ghost" href="/bill/{{ bill.id }}">View invoice</a>
+          <a class="btn" href="/bill/{{ bill.id }}/print?paper={{ bill.paper_size or 'a4' }}" target="_blank">Print receipt</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="payCard">
+      <div class="card-head">
+        <h3>Choose how to pay</h3>
+        <span class="status-line" style="margin-left:auto"><span class="dot pending" id="statusDot"></span><span id="statusText">Waiting for payment</span></span>
+      </div>
+      <div class="card-body col" style="gap:14px">
+        <div class="pay-option">
+          <h3><span class="icon-badge"><svg class="icon"><use href="#i-card"/></svg></span>Option 1 · Pay via CFB</h3>
+          <p class="small muted" style="margin:0">Continue to the secure CFB page, sign in and confirm the payment. You will return here automatically.</p>
+          <button class="btn lg" id="payViaCfb" type="button" {{ 'disabled' if bill.payment_status == 'paid' }}>
+            <svg class="icon"><use href="#i-arrow-right"/></svg>Pay via CFB
+          </button>
+        </div>
+
+        <div class="pay-option">
+          <h3><span class="icon-badge"><svg class="icon"><use href="#i-qr"/></svg></span>Option 2 · Generate CFB QR code</h3>
+          <p class="small muted" style="margin:0">We create the payment on CFB and turn the returned payment URL into a QR code. Scan it with the CFB app to pay.</p>
+          <button class="btn ghost lg" id="genQr" type="button" {{ 'disabled' if bill.payment_status == 'paid' }}>
+            <svg class="icon"><use href="#i-qr"/></svg>Generate CFB QR Code
+          </button>
+
+          <div id="qrArea" class="hide">
+            <div class="qr-panel">
+              <div class="qr-frame"><img id="qrImage" alt="CFB payment QR code"></div>
+              <div class="center">
+                <div class="strong">{{ bill.invoice_no }}</div>
+                <div class="muted small">{{ bill.total | amt }} · {{ '%.2f' | format(brad) }} BRAD</div>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center">
+                <a class="btn ghost sm" id="downloadQr" href="#"><svg class="icon"><use href="#i-download"/></svg>Download PNG</a>
+                <a class="btn ghost sm" id="openPayLink" href="#" target="_blank" rel="noopener"><svg class="icon"><use href="#i-arrow-right"/></svg>Open payment page</a>
+              </div>
+              <div class="tiny muted center">The invoice is only marked paid after CFB verification succeeds — generating a QR code alone never settles a bill.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="divider" style="margin:2px 0"></div>
+
+        <div class="row between wrap" style="gap:10px">
+          <button class="btn subtle" id="checkStatus" type="button">
+            <svg class="icon"><use href="#i-refresh"/></svg>Check payment status
+          </button>
+          <span class="tiny muted" id="lastChecked"></span>
+        </div>
+
+        <div id="txnBox" class="tiny muted {{ '' if txn else 'hide' }}">
+          <div class="row between"><span>Session</span><span class="mono" id="txnSession">{{ txn.session_key if txn else '' }}</span></div>
+          <div class="row between"><span>CFB transaction</span><span class="mono" id="txnCode">{{ txn.txn if txn else '' }}</span></div>
+          <div class="row between"><span>Mode</span><span id="txnMode">{{ txn.mode if txn else '' }}</span></div>
+          <div class="row between"><span>BRAD</span><span id="txnBrad">{{ '%.2f' | format(txn.amount_brad) if txn and txn.amount_brad else '' }}</span></div>
+        </div>
+
+        <div id="alertBox" class="hide"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-body small muted">
+        <strong style="color:var(--ink)">How verification works</strong>
+        <p style="margin:6px 0 0">CFB redirects back with a status, session key and amount, but those values are never trusted. The backend calls the CFB verify endpoint, checks <span class="mono">status: paid</span>, matches the session key and amount, then marks the bill paid and deducts stock exactly once.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  const bill = {{ bill | tojson }};
+  const txn = {{ (txn | tojson) if txn else 'null' }};
+  let pollTimer = null;
+  let starting = false;
+  let paid = bill.payment_status === "paid";
+
+  function setStatus(state, text) {
+    const dot = $("#statusDot");
+    dot.className = "dot " + state;
+    $("#statusText").textContent = text;
+  }
+
+  function showAlert(message, type) {
+    const box = $("#alertBox");
+    box.className = "";
+    box.innerHTML = '<div class="card" style="border-color:' + (type === "error" ? "#fca5a5" : "#a7f3d0") + ";background:" +
+      (type === "error" ? "#fef2f2" : "#ecfdf5") + '"><div class="card-body small" style="color:' +
+      (type === "error" ? "#991b1b" : "#065f46") + '">' + KB.esc(message) + "</div></div>";
+  }
+
+  function markPaid() {
+    paid = true;
+    setStatus("paid", "Paid & verified");
+    $("#paidBanner").style.display = "";
+    $("#payCard").style.display = "none";
+    stopPolling();
+  }
+
+  function applyTxn(data) {
+    if (!data) return;
+    $("#txnBox").classList.remove("hide");
+    $("#txnSession").textContent = data.session_key || "";
+    $("#txnCode").textContent = data.txn || "";
+    $("#txnMode").textContent = data.mode || "";
+    $("#txnBrad").textContent = data.amount_brad ? Number(data.amount_brad).toFixed(2) : "";
+  }
+
+  function showQr(data) {
+    const stamp = Date.now();
+    $("#qrImage").src = "/api/cfb/qr/" + bill.id + ".png?t=" + stamp;
+    $("#downloadQr").href = "/api/cfb/qr/" + bill.id + ".png?download=1&t=" + stamp;
+    $("#openPayLink").href = data.payment_url;
+    $("#qrArea").classList.remove("hide");
+  }
+
+  async function initiate() {
+    const data = await KB.api("/api/cfb/initiate/" + bill.id, { method: "POST", body: {} });
+    applyTxn(data.txn);
+    setStatus("pending", "Awaiting payment");
+    return data.txn;
+  }
+
+  async function withBusy(button, label, fn) {
+    if (starting) return;
+    starting = true;
+    const restore = KB.busy(button, label);
+    try { await fn(); }
+    catch (err) { KB.toast(err.message, "error", 6000); showAlert(err.message, "error"); setStatus("failed", "Payment error"); }
+    finally { restore(); starting = false; }
+  }
+
+  $("#payViaCfb").addEventListener("click", () => withBusy($("#payViaCfb"), "Connecting to CFB…", async () => {
+    const record = await initiate();
+    if (!record || !record.payment_url) throw new Error("CFB did not return a payment URL.");
+    window.location.href = record.payment_url;
+  }));
+
+  $("#genQr").addEventListener("click", () => withBusy($("#genQr"), "Generating QR…", async () => {
+    const record = await initiate();
+    if (!record || !record.payment_url) throw new Error("CFB did not return a payment URL.");
+    showQr(record);
+    startPolling();
+    KB.toast("QR code ready — scan it with the CFB app.", "success");
+  }));
+
+  async function checkStatus(silent) {
+    try {
+      const data = await KB.api("/api/cfb/status/" + bill.id);
+      $("#lastChecked").textContent = "Checked " + new Date().toLocaleTimeString("en-IN");
+      if (data.paid) { markPaid(); if (!silent) KB.toast(data.message, "success"); return; }
+      const status = String(data.status || "pending").toLowerCase();
+      if (status === "pending") { setStatus("pending", "Payment pending at CFB"); }
+      else if (status === "failed" || status === "cancelled") { setStatus("failed", "Payment " + status); }
+      else { setStatus("pending", data.message || "Awaiting payment"); }
+      if (!silent) KB.toast(data.message || "Still pending.", "info");
+    } catch (err) {
+      $("#lastChecked").textContent = "Check failed " + new Date().toLocaleTimeString("en-IN");
+      if (!silent) KB.toast(err.message, "error");
+      setStatus("failed", "Verification failed");
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(() => { if (!paid) checkStatus(true); }, 5000);
+  }
+  function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+  $("#checkStatus").addEventListener("click", () => checkStatus(false));
+
+  // Resume: if a session already exists, offer the QR immediately.
+  if (txn && txn.payment_url && !paid) {
+    applyTxn(txn);
+    showQr(txn);
+    setStatus("pending", "Awaiting payment");
+    startPolling();
+  }
+
+  // Handle return from CFB (verified server-side by the callback route).
+  const params = new URLSearchParams(location.search);
+  if (params.get("verified") === "1") { markPaid(); }
+  else if (params.get("verified") === "0") {
+    showAlert(params.get("msg") || "Payment could not be verified yet. If you have paid, press Check payment status.", "error");
+    setStatus("pending", "Not verified yet");
+  }
+  if (paid) markPaid();
+  window.addEventListener("beforeunload", stopPolling);
+})();
+</script>
+{% endblock %}

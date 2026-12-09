@@ -1,0 +1,404 @@
+{% extends "base.html" %}
+{% block title %}Settings — {{ app_name }}{% endblock %}
+{% block page_title %}Settings{% endblock %}
+{% block page_sub %}Shop profile, taxes, printing and CFB integration{% endblock %}
+
+{% block content %}
+<div class="tabs" id="tabs">
+  <button class="active" data-tab="shop">Shop details</button>
+  <button data-tab="general">General &amp; tax</button>
+  <button data-tab="printing">Printing</button>
+  <button data-tab="cfb">CFB payments</button>
+  <button data-tab="custom">Invoice content</button>
+</div>
+
+<!-- Shop ---------------------------------------------------------------- -->
+<section class="tab-panel" id="tab-shop">
+  <div class="settings-grid">
+    <div class="card">
+      <div class="card-head"><h3>Shop profile</h3></div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="field span-2"><label>Shop name *</label><input id="shopName" type="text" maxlength="120" value="{{ shop.name }}"></div>
+          <div class="field"><label>Tagline</label><input id="shopTagline" type="text" maxlength="120" value="{{ shop.tagline }}"></div>
+          <div class="field"><label>Contact number</label><input id="shopPhone" type="tel" maxlength="30" value="{{ shop.phone }}"></div>
+          <div class="field"><label>Email</label><input id="shopEmail" type="email" maxlength="120" value="{{ shop.email }}"></div>
+          <div class="field"><label>GSTIN (optional)</label><input id="shopGstin" type="text" maxlength="30" value="{{ shop.gstin }}"></div>
+          <div class="field"><label>Website</label><input id="shopWebsite" type="text" maxlength="120" value="{{ shop.website }}"></div>
+          <div class="field"><label>Address</label><textarea id="shopAddress" rows="2" maxlength="400">{{ shop.address }}</textarea></div>
+        </div>
+        <div class="row mt-2"><button class="btn" id="saveShop" type="button">Save shop details</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Shop logo</h3></div>
+      <div class="card-body col" style="align-items:flex-start;gap:12px">
+        <div class="logo-preview" id="logoPreview">
+          {% if shop.logo %}<img src="{{ shop.logo }}" alt="Shop logo">{% else %}No logo{% endif %}
+        </div>
+        <input type="file" id="logoFile" accept="image/*">
+        <div class="row">
+          <button class="btn ghost sm" id="uploadLogo" type="button">Upload logo</button>
+          {% if shop.logo %}<button class="btn danger-ghost sm" id="removeLogo" type="button">Remove</button>{% endif %}
+        </div>
+        <div class="tiny muted">PNG, JPG, WEBP or GIF up to 3 MB. The logo appears on printed bills and in the PDF header (JPEG logos are embedded in PDFs).</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- General ------------------------------------------------------------- -->
+<section class="tab-panel hide" id="tab-general">
+  <div class="card">
+    <div class="card-head"><h3>General settings</h3></div>
+    <div class="card-body">
+      <div class="form-grid three">
+        <div class="field"><label>Currency symbol</label><input id="currency" type="text" maxlength="4" value="{{ settings.currency }}"></div>
+        <div class="field"><label>Currency code</label><input id="currencyCode" type="text" maxlength="8" value="{{ settings.currency_code }}"></div>
+        <div class="field"><label>Default paper size</label>
+          <select id="defaultPaper">
+            <option value="a4" {{ 'selected' if settings.default_paper_size == 'a4' }}>A4</option>
+            <option value="a5" {{ 'selected' if settings.default_paper_size == 'a5' }}>A5</option>
+            <option value="80mm" {{ 'selected' if settings.default_paper_size == '80mm' }}>80 mm thermal</option>
+            <option value="58mm" {{ 'selected' if settings.default_paper_size == '58mm' }}>58 mm thermal</option>
+          </select>
+        </div>
+        <div class="field"><label>Date format</label>
+          <select id="dateFormat">
+            <option value="dd-mm-yyyy" {{ 'selected' if settings.date_format == 'dd-mm-yyyy' }}>DD-MM-YYYY</option>
+            <option value="dd/mm/yyyy" {{ 'selected' if settings.date_format == 'dd/mm/yyyy' }}>DD/MM/YYYY</option>
+            <option value="yyyy-mm-dd" {{ 'selected' if settings.date_format == 'yyyy-mm-dd' }}>YYYY-MM-DD</option>
+            <option value="mm/dd/yyyy" {{ 'selected' if settings.date_format == 'mm/dd/yyyy' }}>MM/DD/YYYY</option>
+          </select>
+        </div>
+        <div class="field"><label>Time format</label>
+          <select id="timeFormat">
+            <option value="12h" {{ 'selected' if settings.time_format == '12h' }}>12 hour</option>
+            <option value="24h" {{ 'selected' if settings.time_format == '24h' }}>24 hour</option>
+          </select>
+        </div>
+        <div class="field"><label>Low-stock alert at</label><input id="lowStock" type="number" min="0" step="1" value="{{ settings.low_stock_threshold }}"></div>
+        <div class="field"><label>Invoice prefix</label><input id="invoicePrefix" type="text" maxlength="10" value="{{ settings.invoice_prefix }}"></div>
+        <div class="field"><label>Invoice start number</label><input id="invoiceStart" type="number" min="1" step="1" value="{{ settings.invoice_start }}"></div>
+        <div class="field"><label>INR → BRAD rate</label><input id="bradRate" type="number" min="0.0001" step="0.0001" value="{{ settings.inr_to_brad }}"></div>
+      </div>
+      <div class="divider"></div>
+      <div class="row wrap" style="gap:22px">
+        <label class="check"><input type="checkbox" id="allowPriceEdit" {{ 'checked' if settings.allow_price_edit }}>Allow price editing while billing</label>
+        <label class="check"><input type="checkbox" id="roundOff" {{ 'checked' if settings.get('round_off') }}>Round the payable total to the nearest rupee</label>
+      </div>
+      <div class="divider"></div>
+      <h3 class="mb-1">Tax</h3>
+      <div class="form-grid three">
+        <div class="field"><label>Tax name</label><input id="taxName" type="text" maxlength="20" value="{{ settings.tax.name }}"></div>
+        <div class="field"><label>Tax rate (%)</label><input id="taxRate" type="number" min="0" max="100" step="0.01" value="{{ settings.tax.rate }}"></div>
+        <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="taxEnabled" {{ 'checked' if settings.tax.enabled }}>Charge tax on bills</label></div>
+      </div>
+      <div class="row wrap mt-1" style="gap:22px">
+        <label class="check"><input type="checkbox" id="taxInclusive" {{ 'checked' if settings.tax.inclusive }}>Prices include tax</label>
+        <label class="check"><input type="checkbox" id="taxBreakup" {{ 'checked' if settings.tax.show_breakup }}>Show tax breakup on bills</label>
+      </div>
+      <div class="row mt-2"><button class="btn" id="saveGeneral" type="button">Save general settings</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- Printing ------------------------------------------------------------ -->
+<section class="tab-panel hide" id="tab-printing">
+  <div class="settings-grid">
+    <div class="card">
+      <div class="card-head"><h3>Printing &amp; paper</h3></div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="field"><label>Default paper size</label>
+            <select id="pPaper">
+              <option value="a4" {{ 'selected' if settings.printing.paper_size == 'a4' }}>A4</option>
+              <option value="a5" {{ 'selected' if settings.printing.paper_size == 'a5' }}>A5</option>
+              <option value="80mm" {{ 'selected' if settings.printing.paper_size == '80mm' }}>80 mm thermal</option>
+              <option value="58mm" {{ 'selected' if settings.printing.paper_size == '58mm' }}>58 mm thermal</option>
+            </select>
+          </div>
+          <div class="field"><label>Font size (pt)</label><input id="pFont" type="number" min="7" max="18" step="1" value="{{ settings.printing.font_size }}"></div>
+          <div class="field"><label>Bill alignment</label>
+            <select id="pAlign">
+              <option value="left" {{ 'selected' if settings.printing.alignment == 'left' }}>Top-left (compact)</option>
+              <option value="center" {{ 'selected' if settings.printing.alignment == 'center' }}>Centered</option>
+            </select>
+          </div>
+          <div class="field"><label>Page margin (mm)</label><input id="pMargin" type="number" min="3" max="25" step="1" value="{{ settings.printing.margin_mm }}"></div>
+        </div>
+        <div class="row wrap mt-2" style="gap:22px">
+          <label class="check"><input type="checkbox" id="pBold" {{ 'checked' if settings.printing.bold_text }}>Bold, high-contrast text</label>
+          <label class="check"><input type="checkbox" id="pCompact" {{ 'checked' if settings.printing.compact }}>Compact spacing (save paper)</label>
+          <label class="check"><input type="checkbox" id="pLogo" {{ 'checked' if settings.printing.show_logo }}>Show shop logo</label>
+          <label class="check"><input type="checkbox" id="pTax" {{ 'checked' if settings.printing.show_tax_breakup }}>Show tax breakup</label>
+        </div>
+        <div class="row mt-2"><button class="btn" id="savePrinting" type="button">Save printing settings</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Preview tips</h3></div>
+      <div class="card-body small muted">
+        <p>A4 and A5 bills print from the top-left corner with a compact width, so you never waste a full sheet.</p>
+        <p>Thermal receipts (80 mm and 58 mm) auto-fit their width; long product names wrap instead of clipping.</p>
+        <p>Use <strong>Print</strong> in the browser and choose “Save as PDF” for a browser-generated PDF, or use the <strong>PDF</strong> button for a file generated by the app.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CFB ----------------------------------------------------------------- -->
+<section class="tab-panel hide" id="tab-cfb">
+  <div class="settings-grid">
+    <div class="card">
+      <div class="card-head"><h3>CFB Payments</h3><span class="badge plain {{ 'ok' if settings.cfb.connection.state in ['ok','ready','sandbox'] else 'neutral' }}" id="cfbState">{{ settings.cfb.connection.label }}</span></div>
+      <div class="card-body">
+        <div class="row wrap mb-2" style="gap:22px">
+          <label class="check"><input type="checkbox" id="cfbEnabled" {{ 'checked' if settings.cfb.enabled }}>Enable CFB payments</label>
+          <label class="check"><input type="checkbox" id="cfbSandbox" {{ 'checked' if settings.cfb.sandbox_mode }}>Sandbox mode (local simulator, no live calls)</label>
+        </div>
+        <div class="form-grid">
+          <div class="field span-2"><label>CFB Base URL</label><input id="cfbBaseUrl" type="url" maxlength="300" placeholder="https://merchant.cfb.example" value="{{ settings.cfb.base_url }}"></div>
+          <div class="field span-2"><label>CFB API key</label>
+            <input id="cfbApiKey" type="password" maxlength="300" placeholder="{{ 'Leave blank to keep ' + settings.cfb.api_key_hint if settings.cfb.api_key_set else 'Paste your API key' }}" autocomplete="off">
+            <div class="hint">{% if settings.cfb.api_key_set %}A key is stored ({{ settings.cfb.api_key_hint }}). Leave blank to keep it.{% else %}Stored server-side only; never sent to the browser.{% endif %}</div>
+          </div>
+          <div class="field"><label>Initiate endpoint</label><input id="cfbInitiate" type="text" maxlength="200" value="{{ settings.cfb.initiate_endpoint }}"></div>
+          <div class="field"><label>Verify endpoint</label><input id="cfbVerify" type="text" maxlength="200" value="{{ settings.cfb.verify_endpoint }}"></div>
+          <div class="field"><label>Card validate endpoint</label><input id="cfbCardValidate" type="text" maxlength="200" value="{{ settings.cfb.card_validate_endpoint }}"></div>
+          <div class="field"><label>Card lookup endpoint</label><input id="cfbCardLookup" type="text" maxlength="200" value="{{ settings.cfb.card_lookup_endpoint }}"></div>
+          <div class="field span-2"><label>Final callback URL</label>
+            <input id="cfbFinalUrl" type="url" maxlength="300" placeholder="https://your-shop.example/payment/callback" value="{{ settings.cfb.final_url }}">
+            <div class="hint">Leave blank to use this app's <span class="mono">/payment/callback</span> URL automatically.</div>
+          </div>
+          <div class="field"><label>Request timeout (seconds)</label><input id="cfbTimeout" type="number" min="5" max="120" step="1" value="{{ settings.cfb.timeout }}"></div>
+          <div class="field"><label>&nbsp;</label><button class="btn ghost block" id="testCfb" type="button">Test connection</button></div>
+        </div>
+        <div class="row mt-2" style="gap:8px;flex-wrap:wrap">
+          <button class="btn" id="saveCfb" type="button">Save CFB settings</button>
+          <button class="btn danger-ghost" id="clearKey" type="button">Clear stored API key</button>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Integration status</h3></div>
+      <div class="card-body small">
+        <div class="row between mb-1"><span class="muted">State</span><strong id="stateLabel">{{ settings.cfb.connection.label }}</strong></div>
+        <div class="row between mb-1"><span class="muted">API key</span><strong>{{ 'Stored' if settings.cfb.api_key_set else 'Not set' }}</strong></div>
+        <div class="row between mb-1"><span class="muted">Base URL</span><strong class="mono" style="font-size:11.5px;max-width:60%;overflow:hidden;text-overflow:ellipsis">{{ settings.cfb.base_url or '—' }}</strong></div>
+        <div class="row between mb-1"><span class="muted">Last check</span><strong>{{ settings.cfb.last_checked or '—' }}</strong></div>
+        <hr class="divider">
+        <p class="muted">The API key is used only on the server. Payment initiation and verification always run through Flask, and an invoice is marked paid only after the verify endpoint confirms <span class="mono">status: paid</span>, a matching session key and the expected amount.</p>
+        <p class="muted">Amounts are charged in <strong>BRAD</strong> using the INR → BRAD rate from General settings.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Customisation ------------------------------------------------------- -->
+<section class="tab-panel hide" id="tab-custom">
+  <div class="settings-grid">
+    <div class="card">
+      <div class="card-head"><h3>Invoice content</h3></div>
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="field span-2"><label>Invoice heading</label><input id="invHeading" type="text" maxlength="80" value="{{ shop.invoice_heading }}"></div>
+          <div class="field span-2"><label>Thank-you message</label><input id="invThank" type="text" maxlength="200" value="{{ shop.thank_you }}"></div>
+          <div class="field span-2"><label>Invoice footer</label><input id="invFooter" type="text" maxlength="300" value="{{ shop.invoice_footer }}"></div>
+          <div class="field span-2"><label>Terms &amp; conditions</label><textarea id="invTerms" rows="3" maxlength="1000">{{ shop.terms }}</textarea></div>
+        </div>
+        <div class="divider"></div>
+        <div class="row between mb-1"><h3>Custom bill fields</h3>
+          <button class="btn ghost sm" id="addField" type="button"><svg class="icon"><use href="#i-plus"/></svg>Add field</button></div>
+        <div class="tiny muted mb-2">Extra label/value lines printed near the footer (e.g. “Warranty: 6 months”).</div>
+        <div id="customFields"></div>
+        <div class="row mt-2"><button class="btn" id="saveCustom" type="button">Save invoice content</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Live preview</h3></div>
+      <div class="card-body">
+        <div style="border:1px solid var(--border);border-radius:10px;padding:16px;background:#fff">
+          <div class="strong" style="font-size:15px">{{ shop.name }}</div>
+          <div class="tiny muted" id="prevTagline">{{ shop.tagline }}</div>
+          <div class="tiny muted">{{ shop.address }}</div>
+          <div class="tiny muted">{{ shop.phone }}{% if shop.phone and shop.email %} · {% endif %}{{ shop.email }}</div>
+          <hr class="divider" style="margin:10px 0">
+          <div class="center strong" id="prevHeading" style="font-size:12.5px;letter-spacing:.08em">{{ shop.invoice_heading }}</div>
+          <div class="tiny muted mt-1">Invoice KB-{{ today[:4] }}-0001 · Customer</div>
+          <hr class="divider" style="margin:10px 0">
+          <div class="row between tiny"><span>Sample item × 2</span><span>{{ currency }}200.00</span></div>
+          <div class="row between tiny mt-1"><span class="muted">Tax 5%</span><span>{{ currency }}10.00</span></div>
+          <div class="row between strong mt-1" style="border-top:1px solid var(--ink);padding-top:6px"><span>Total</span><span>{{ currency }}210.00</span></div>
+          <div class="center tiny mt-2" id="prevThank">{{ shop.thank_you }}</div>
+          <div class="tiny muted" id="prevFooter">{{ shop.invoice_footer }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  let customFields = {{ (shop.custom_fields or []) | tojson }};
+
+  document.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-tab]");
+    if (tab) {
+      KB.qsa("#tabs [data-tab]").forEach((b) => b.classList.toggle("active", b === tab));
+      KB.qsa(".tab-panel").forEach((panel) => panel.classList.toggle("hide", panel.id !== "tab-" + tab.dataset.tab));
+    }
+  });
+
+  function renderFields() {
+    $("#customFields").innerHTML = customFields.map((field, index) =>
+      '<div class="row mb-1" style="gap:8px">' +
+        '<input type="text" placeholder="Label" value="' + KB.esc(field.label || "") + '" data-field="label" data-index="' + index + '" style="max-width:180px">' +
+        '<input type="text" placeholder="Value" value="' + KB.esc(field.value || "") + '" data-field="value" data-index="' + index + '" class="grow">' +
+        '<button class="btn ghost icon-only" type="button" data-remove-field="' + index + '">' + KB.icon("trash") + "</button>" +
+      "</div>").join("");
+  }
+
+  $("#customFields").addEventListener("input", (event) => {
+    const target = event.target;
+    if (target.dataset.field) customFields[Number(target.dataset.index)][target.dataset.field] = target.value;
+  });
+  $("#customFields").addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-remove-field]");
+    if (btn) { customFields.splice(Number(btn.dataset.removeField), 1); renderFields(); }
+  });
+  $("#addField").addEventListener("click", () => { customFields.push({ label: "", value: "" }); renderFields(); });
+  renderFields();
+
+  async function save(body, btn) {
+    const done = KB.busy(btn, "Saving…");
+    try {
+      const data = await KB.api("/api/settings", { method: "POST", body: body });
+      KB.toast(data.message, "success");
+      return data;
+    } catch (err) { KB.toast(err.message, "error"); throw err; }
+    finally { done(); }
+  }
+
+  $("#saveShop").addEventListener("click", (event) => save({ shop: {
+    name: $("#shopName").value, tagline: $("#shopTagline").value, phone: $("#shopPhone").value,
+    email: $("#shopEmail").value, gstin: $("#shopGstin").value, website: $("#shopWebsite").value,
+    address: $("#shopAddress").value,
+  } }, event.currentTarget).catch(() => {}));
+
+  $("#saveGeneral").addEventListener("click", (event) => save({
+    general: {
+      currency: $("#currency").value, currency_code: $("#currencyCode").value,
+      default_paper_size: $("#defaultPaper").value, date_format: $("#dateFormat").value,
+      time_format: $("#timeFormat").value, low_stock_threshold: $("#lowStock").value,
+      invoice_prefix: $("#invoicePrefix").value, invoice_start: $("#invoiceStart").value,
+      inr_to_brad: $("#bradRate").value, allow_price_edit: $("#allowPriceEdit").checked,
+      round_off: $("#roundOff").checked,
+    },
+    tax: {
+      name: $("#taxName").value, rate: $("#taxRate").value, enabled: $("#taxEnabled").checked,
+      inclusive: $("#taxInclusive").checked, show_breakup: $("#taxBreakup").checked,
+    },
+  }, event.currentTarget).catch(() => {}));
+
+  $("#savePrinting").addEventListener("click", (event) => save({ printing: {
+    paper_size: $("#pPaper").value, font_size: $("#pFont").value, alignment: $("#pAlign").value,
+    margin_mm: $("#pMargin").value, bold_text: $("#pBold").checked, compact: $("#pCompact").checked,
+    show_logo: $("#pLogo").checked, show_tax_breakup: $("#pTax").checked,
+  } }, event.currentTarget).catch(() => {}));
+
+  $("#saveCustom").addEventListener("click", (event) => save({
+    shop: {
+      invoice_heading: $("#invHeading").value, thank_you: $("#invThank").value,
+      invoice_footer: $("#invFooter").value, terms: $("#invTerms").value,
+      custom_fields: customFields.filter((f) => f.label && f.label.trim()),
+    },
+  }, event.currentTarget).catch(() => {}));
+
+  $("#saveCfb").addEventListener("click", async (event) => {
+    const payload = {
+      base_url: $("#cfbBaseUrl").value, initiate_endpoint: $("#cfbInitiate").value,
+      verify_endpoint: $("#cfbVerify").value, card_validate_endpoint: $("#cfbCardValidate").value,
+      card_lookup_endpoint: $("#cfbCardLookup").value, final_url: $("#cfbFinalUrl").value,
+      timeout: $("#cfbTimeout").value, enabled: $("#cfbEnabled").checked,
+      sandbox_mode: $("#cfbSandbox").checked,
+    };
+    if ($("#cfbApiKey").value.trim()) payload.api_key = $("#cfbApiKey").value.trim();
+    const done = KB.busy(event.currentTarget, "Saving…");
+    try {
+      const data = await KB.api("/api/settings/cfb", { method: "POST", body: payload });
+      $("#cfbState").textContent = data.cfb.connection.label;
+      $("#stateLabel").textContent = data.cfb.connection.label;
+      $("#cfbApiKey").value = "";
+      KB.toast(data.message, "success");
+    } catch (err) { KB.toast(err.message, "error"); }
+    finally { done(); }
+  });
+
+  $("#clearKey").addEventListener("click", async () => {
+    if (!(await KB.confirm({ title: "Clear API key", message: "Remove the stored CFB API key? CFB payments will stop working until a new key is saved.", danger: true, confirmText: "Clear key" }))) return;
+    try {
+      const data = await KB.api("/api/settings/cfb", { method: "POST", body: { clear_api_key: true } });
+      KB.toast("API key cleared.", "success");
+      $("#stateLabel").textContent = data.cfb.connection.label;
+    } catch (err) { KB.toast(err.message, "error"); }
+  });
+
+  $("#testCfb").addEventListener("click", async (event) => {
+    const done = KB.busy(event.currentTarget, "Testing…");
+    try {
+      const data = await KB.api("/api/settings/cfb/test", { method: "POST", body: {} });
+      $("#cfbState").textContent = data.connection.label;
+      $("#stateLabel").textContent = data.connection.label;
+      KB.toast(data.message, "success");
+    } catch (err) { KB.toast(err.message, "error"); }
+    finally { done(); }
+  });
+
+  $("#uploadLogo").addEventListener("click", async (event) => {
+    const file = $("#logoFile").files[0];
+    if (!file) { KB.toast("Choose an image first.", "error"); return; }
+    const form = new FormData();
+    form.append("logo", file);
+    const done = KB.busy(event.currentTarget, "Uploading…");
+    try {
+      const data = await KB.api("/api/shop/logo", { method: "POST", body: form });
+      $("#logoPreview").innerHTML = '<img src="' + KB.esc(data.logo) + '" alt="Shop logo">';
+      KB.toast(data.message, "success");
+    } catch (err) { KB.toast(err.message, "error"); }
+    finally { done(); }
+  });
+
+  const removeLogo = $("#removeLogo");
+  if (removeLogo) removeLogo.addEventListener("click", async () => {
+    if (!(await KB.confirm({ title: "Remove logo", message: "Remove the shop logo?", danger: true, confirmText: "Remove" }))) return;
+    try {
+      await KB.api("/api/shop/logo", { method: "DELETE" });
+      $("#logoPreview").innerHTML = "No logo";
+      KB.toast("Logo removed.", "success");
+    } catch (err) { KB.toast(err.message, "error"); }
+  });
+
+  // Live preview bindings
+  const bind = (id, target, transform) => {
+    const input = $(id);
+    if (!input) return;
+    input.addEventListener("input", () => { const node = $(target); if (node) node.textContent = transform ? transform(input.value) : input.value; });
+  };
+  bind("#shopName", "#prevTagline", (v) => v);
+  bind("#invHeading", "#prevHeading");
+  bind("#invThank", "#prevThank");
+  bind("#invFooter", "#prevFooter");
+
+  if (location.hash) {
+    const hash = location.hash.replace("#", "");
+    const btn = document.querySelector('#tabs [data-tab="' + hash + '"]');
+    if (btn) btn.click();
+  }
+})();
+</script>
+{% endblock %}

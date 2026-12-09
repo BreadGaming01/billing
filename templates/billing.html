@@ -1,0 +1,665 @@
+{% extends "base.html" %}
+{% block title %}New Bill — {{ app_name }}{% endblock %}
+{% block page_title %}New Bill{% endblock %}
+{% block page_sub %}Pick products, apply discounts and collect payment{% endblock %}
+{% block header_actions %}
+<a class="btn ghost sm" href="/bills"><svg class="icon"><use href="#i-receipt"/></svg>History</a>
+{% endblock %}
+
+{% block content %}
+<div class="pos">
+  <section class="pos-products">
+    <div class="card mb-2">
+      <div class="card-body" style="padding-bottom:14px">
+        <div class="toolbar mb-2">
+          <div class="search-box">
+            <svg class="icon"><use href="#i-search"/></svg>
+            <input type="search" id="productSearch" placeholder="Search products by name, SKU or category…" autocomplete="off">
+          </div>
+          <button class="btn ghost" id="addProductBtn" type="button">
+            <svg class="icon"><use href="#i-plus"/></svg>New product
+          </button>
+        </div>
+        <div class="chip-row" id="categoryChips"></div>
+      </div>
+    </div>
+    <div class="tile-grid" id="productTiles">
+      <div class="muted small" style="grid-column:1/-1;padding:20px">Loading products…</div>
+    </div>
+  </section>
+
+  <aside class="pos-cart" id="cartCard">
+    <div class="card">
+      <div class="card-head">
+        <h3>Current bill</h3>
+        <span class="badge plain neutral" id="cartCount">0 items</span>
+        <button class="link-btn danger" style="margin-left:auto" id="clearCart" type="button">Clear</button>
+      </div>
+      <div class="card-body" style="padding-top:14px">
+        <div class="field mb-2">
+          <label for="customerSelect">Customer</label>
+          <div class="row" style="gap:8px">
+            <select id="customerSelect" class="grow">
+              <option value="">Walk-in customer</option>
+            </select>
+            <button class="btn ghost icon-only" id="addCustomerBtn" type="button" title="Add customer">
+              <svg class="icon"><use href="#i-plus"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="cart-list" id="cartList">
+          <div class="empty" style="padding:26px 10px">
+            <div class="empty-icon"><svg class="icon" style="width:22px;height:22px"><use href="#i-cart"/></svg></div>
+            <h3>Bill is empty</h3>
+            <p style="margin:0">Tap a product to add it.</p>
+          </div>
+        </div>
+
+        <button class="btn ghost block mt-1" id="addCustomBtn" type="button">
+          <svg class="icon"><use href="#i-plus"/></svg>Add custom item / service
+        </button>
+
+        <hr class="divider">
+
+        <div class="field">
+          <label for="couponInput">Coupon code</label>
+          <div class="row" style="gap:8px">
+            <input type="text" id="couponInput" class="grow" placeholder="e.g. SAVE10" autocomplete="off">
+            <button class="btn ghost sm" id="applyCoupon" type="button">Apply</button>
+          </div>
+          <div class="tiny" id="couponStatus"></div>
+        </div>
+
+        <div class="form-grid mt-1" style="gap:10px">
+          <div class="field">
+            <label for="discountPercent">Bill discount %</label>
+            <input type="number" id="discountPercent" min="0" max="100" step="0.01" value="0" inputmode="decimal">
+          </div>
+          <div class="field">
+            <label for="discountAmount">Discount amount</label>
+            <input type="number" id="discountAmount" min="0" step="0.01" value="0" inputmode="decimal">
+          </div>
+        </div>
+
+        <div class="totals mt-2" id="totals">
+          <div class="t-row"><span>Subtotal</span><span id="tSubtotal">{{ currency }}0.00</span></div>
+          <div class="t-row discount hide" id="rowDiscount"><span>Discount</span><span id="tDiscount">-{{ currency }}0.00</span></div>
+          <div class="t-row muted" id="rowTax"><span>Tax <span id="taxLabel"></span></span><span id="tTax">{{ currency }}0.00</span></div>
+          <div class="grand"><span>Total</span><strong id="tTotal">{{ currency }}0.00</strong></div>
+        </div>
+
+        <div class="mt-2">
+          <div class="label mb-1">Payment method</div>
+          <div class="pay-methods">
+            <div class="pay-method active" data-method="cash" role="button" tabindex="0">
+              <svg class="icon"><use href="#i-cash"/></svg>Cash
+            </div>
+            <div class="pay-method" data-method="cfb" role="button" tabindex="0">
+              <svg class="icon"><use href="#i-card"/></svg>CFB Payments
+            </div>
+          </div>
+        </div>
+
+        <div id="cashPanel" class="mt-2">
+          <div class="field">
+            <label for="amountReceived">Cash received</label>
+            <div class="input-group">
+              <input type="number" id="amountReceived" min="0" step="0.01" value="" placeholder="0.00" inputmode="decimal">
+              <button class="btn ghost" id="exactAmount" type="button">Exact</button>
+            </div>
+          </div>
+          <div class="row between small mt-1">
+            <span class="muted" id="cashHint">Enter the amount handed over.</span>
+            <span id="cashOutcome"></span>
+          </div>
+        </div>
+
+        <div id="cfbPanel" class="mt-2 hide">
+          <div class="pay-option" style="padding:13px;background:var(--surface-2)">
+            <div class="small" style="color:var(--ink-soft)">
+              After creating the bill you can <strong>Pay via CFB</strong> or <strong>generate a CFB QR code</strong>.
+            </div>
+            <div class="row between small">
+              <span class="muted">Amount in BRAD</span>
+              <strong id="bradPreview">—</strong>
+            </div>
+            <div class="tiny muted">Rate: 1 {{ currency }} = <span id="bradRate">1</span> BRAD (set in Settings → CFB)</div>
+          </div>
+        </div>
+
+        <div class="form-grid mt-2" style="gap:10px">
+          <div class="field">
+            <label for="paperSize">Paper size</label>
+            <select id="paperSize">
+              <option value="a4">A4</option>
+              <option value="a5">A5</option>
+              <option value="80mm">80 mm thermal</option>
+              <option value="58mm">58 mm thermal</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="billNotes">Note</label>
+            <input type="text" id="billNotes" placeholder="Optional note" maxlength="200">
+          </div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <button class="btn lg block" id="createBill" type="button">
+          <svg class="icon"><use href="#i-check"/></svg><span id="createLabel">Create bill</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div class="cart-mobile-bar">
+  <div>
+    <div class="tiny muted">Total</div>
+    <strong id="mobileTotal">{{ currency }}0.00</strong>
+  </div>
+  <div class="cmb-total">
+    <span id="mobileCount">0 items</span>
+  </div>
+  <button class="btn" id="reviewBill" type="button">Review bill</button>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const S = {
+    products: [], customers: [], categories: [], settings: {}, cart: [],
+    customerId: "", coupon: "", couponDiscount: 0, discountPercent: 0, discountAmount: 0,
+    taxEnabled: true, method: "cash", paper: "a4", totals: null, submitting: false, search: "", category: "",
+  };
+  const $ = KB.qs;
+  const allowPriceEdit = {{ 'true' if settings.allow_price_edit else 'false' }};
+  const currency = KB.currency;
+
+  const keyOf = (p) => p.id;
+
+  function productStockLeft(product) {
+    const inCart = S.cart.filter((i) => i.product_id === product.id).reduce((sum, i) => sum + i.qty, 0);
+    return Number(product.stock) - inCart;
+  }
+
+  function renderChips() {
+    const chips = ['<button class="chip ' + (S.category === "" ? "active" : "") + '" data-cat="">All products</button>']
+      .concat(S.categories.map((c) => '<button class="chip ' + (S.category === c ? "active" : "") + '" data-cat="' + KB.esc(c) + '">' + KB.esc(c) + "</button>"));
+    $("#categoryChips").innerHTML = chips.join("");
+  }
+
+  function renderTiles() {
+    const term = S.search.toLowerCase();
+    const rows = S.products.filter((p) => {
+      if (S.category && p.category !== S.category) return false;
+      if (!term) return true;
+      return (p.name + " " + (p.sku || "") + " " + p.category).toLowerCase().includes(term);
+    });
+    if (!rows.length) {
+      $("#productTiles").innerHTML = '<div class="empty" style="grid-column:1/-1">' +
+        '<div class="empty-icon"><svg class="icon" style="width:22px;height:22px"><use href="#i-box"/></svg></div>' +
+        "<h3>No products found</h3><p>Try a different search, or add a product.</p>" +
+        '<button class="btn" type="button" id="emptyAdd">Add product</button></div>';
+      const btn = $("#emptyAdd");
+      if (btn) btn.addEventListener("click", openProductModal);
+      return;
+    }
+    $("#productTiles").innerHTML = rows.map((p) => {
+      const left = p.track_stock ? productStockLeft(p) : null;
+      const soldOut = p.track_stock && left <= 0;
+      const badge = p.track_stock
+        ? (soldOut ? '<span class="badge out">Out</span>'
+          : (left <= (p.low_stock_threshold || 5) ? '<span class="badge low">' + left + " left</span>" : ""))
+        : "";
+      return '<button class="tile' + (soldOut ? " disabled" : "") + '" type="button" data-id="' + p.id + '"' + (soldOut ? " disabled" : "") + ">" +
+        '<span class="tile-name">' + KB.esc(p.name) + "</span>" +
+        '<span class="tile-meta">' + KB.esc(p.category) + (badge ? " " + badge : "") + "</span>" +
+        '<span class="tile-price">' + KB.money(p.effective_price) + "</span>" +
+        '<span class="tile-add"><svg class="icon"><use href="#i-plus"/></svg></span>' +
+        "</button>";
+    }).join("");
+  }
+
+  function renderCart() {
+    const list = $("#cartList");
+    if (!S.cart.length) {
+      list.innerHTML = '<div class="empty" style="padding:26px 10px"><div class="empty-icon">' +
+        '<svg class="icon" style="width:22px;height:22px"><use href="#i-cart"/></svg></div>' +
+        "<h3>Bill is empty</h3><p style=\"margin:0\">Tap a product to add it.</p></div>";
+    } else {
+      list.innerHTML = S.cart.map((item) => {
+        const stockNote = item.track_stock ? " · " + KB.qty(item.stock) + " in stock" : "";
+        return '<div class="cart-item" data-key="' + item.key + '">' +
+          '<div class="ci-main">' +
+            '<div class="ci-name">' + KB.esc(item.name) + "</div>" +
+            '<div class="ci-sub">' + KB.money(item.price) + " × " + KB.qty(item.qty) + KB.esc(stockNote) + "</div>" +
+          "</div>" +
+          '<div class="ci-total">' + KB.money(item.price * item.qty) + "</div>" +
+          '<div class="qty-control">' +
+            '<button type="button" data-act="dec" aria-label="Decrease">−</button>' +
+            '<input type="number" min="1" step="1" value="' + item.qty + '" data-act="qty" aria-label="Quantity">' +
+            '<button type="button" data-act="inc" aria-label="Increase">+</button>' +
+          "</div>" +
+          '<div class="ci-actions">' +
+            '<button class="link-btn" data-act="edit" title="Change price" aria-label="Change price">' + KB.icon("edit") + "</button>" +
+            '<button class="link-btn danger" data-act="remove" title="Remove" aria-label="Remove">' + KB.icon("x") + "</button>" +
+          "</div>" +
+        "</div>";
+      }).join("");
+    }
+    const count = S.cart.reduce((sum, i) => sum + i.qty, 0);
+    $("#cartCount").textContent = count + (count === 1 ? " item" : " items");
+    $("#mobileCount").textContent = count + (count === 1 ? " item" : " items");
+    recalc();
+  }
+
+  function renderTotals() {
+    const t = S.totals;
+    const subtotal = t ? t.subtotal : S.cart.reduce((sum, i) => sum + i.price * i.qty, 0);
+    const discount = t ? (t.coupon_discount + t.discount_amount) : S.couponDiscount;
+    const tax = t ? t.tax_amount : 0;
+    const total = t ? t.total : subtotal;
+    $("#tSubtotal").textContent = KB.money(subtotal);
+    $("#tDiscount").textContent = "-" + KB.money(discount);
+    $("#rowDiscount").classList.toggle("hide", discount <= 0);
+    $("#tTax").textContent = KB.money(tax);
+    $("#tTotal").textContent = KB.money(total);
+    $("#mobileTotal").textContent = KB.money(total);
+    const rate = S.settings.tax && S.settings.tax.enabled ? S.settings.tax.rate : 0;
+    const taxName = (S.settings.tax && S.settings.tax.name) || "Tax";
+    $("#taxLabel").textContent = S.taxEnabled && rate ? "(" + taxName + " " + rate + "%)" : "";
+    $("#rowTax").classList.toggle("hide", !S.taxEnabled || !rate);
+    const rateBrad = Number(S.settings.inr_to_brad || 1);
+    $("#bradPreview").textContent = (total * rateBrad).toFixed(2) + " BRAD";
+    $("#bradRate").textContent = String(rateBrad);
+    updateCash();
+  }
+
+  function updateCash() {
+    if (S.method !== "cash") return;
+    const total = S.totals ? S.totals.total : 0;
+    const received = Number($("#amountReceived").value || 0);
+    const outcome = $("#cashOutcome");
+    if (!received) { outcome.innerHTML = ""; return; }
+    if (received >= total) {
+      outcome.innerHTML = '<span class="text-success strong">Change ' + KB.money(received - total) + "</span>";
+    } else {
+      outcome.innerHTML = '<span class="text-warning strong">Balance ' + KB.money(total - received) + "</span>";
+    }
+  }
+
+  let recalcTimer = null;
+  function recalc() {
+    clearTimeout(recalcTimer);
+    recalcTimer = setTimeout(async () => {
+      if (!S.cart.length) {
+        S.totals = null;
+        S.couponDiscount = 0;
+        renderTotals();
+        return;
+      }
+      try {
+        const payload = buildPayload(false);
+        const data = await KB.api("/api/bills/calculate", { method: "POST", body: payload });
+        S.totals = data.draft;
+        S.couponDiscount = data.draft.coupon_discount;
+        renderTotals();
+      } catch (err) {
+        S.totals = null;
+        renderTotals();
+        KB.toast(err.message, "error", 5000);
+      }
+    }, 280);
+  }
+
+  function buildPayload(includePayment) {
+    const payload = {
+      items: S.cart.map((i) => ({ product_id: i.product_id || "", name: i.name, price: i.price, qty: i.qty, unit: i.unit })),
+      customer_id: S.customerId,
+      customer_name: S.customerId ? "" : "",
+      coupon_code: S.coupon,
+      discount_percent: S.discountPercent,
+      discount_amount: S.discountAmount,
+      tax_enabled: S.taxEnabled,
+      payment_method: S.method,
+      paper_size: S.paper,
+    };
+    if (includePayment) {
+      payload.amount_received = Number($("#amountReceived").value || 0);
+      payload.notes = $("#billNotes").value;
+      const option = $("#customerSelect").selectedOptions[0];
+      if (!S.customerId && option) payload.customer_name = "";
+    }
+    return payload;
+  }
+
+  function addToCart(product) {
+    const existing = S.cart.find((i) => i.product_id === product.id);
+    if (existing) {
+      if (product.track_stock && existing.qty + 1 > Number(product.stock)) {
+        KB.toast("Only " + product.stock + " in stock for " + product.name + ".", "error");
+        return;
+      }
+      existing.qty += 1;
+    } else {
+      if (product.track_stock && Number(product.stock) <= 0) {
+        KB.toast(product.name + " is out of stock.", "error");
+        return;
+      }
+      S.cart.push({
+        key: keyOf(product), product_id: product.id, name: product.name,
+        price: Number(product.effective_price), qty: 1, unit: product.unit,
+        stock: Number(product.stock), track_stock: !!product.track_stock,
+      });
+    }
+    renderCart(); renderTiles();
+  }
+
+  function setQty(key, value) {
+    const item = S.cart.find((i) => i.key === key);
+    if (!item) return;
+    let next = Math.floor(Number(value) || 0);
+    if (next <= 0) { S.cart = S.cart.filter((i) => i.key !== key); }
+    else {
+      if (item.track_stock && next > item.stock) {
+        next = item.stock;
+        KB.toast("Only " + item.stock + " in stock.", "error");
+      }
+      item.qty = next;
+    }
+    renderCart(); renderTiles();
+  }
+
+  function openCustomItem() {
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="form-grid">' +
+        '<div class="field span-2"><label>Item / service name</label><input id="ciName" type="text" placeholder="e.g. Delivery charge" maxlength="120"></div>' +
+        '<div class="field"><label>Price</label><input id="ciPrice" type="number" min="0" step="0.01" placeholder="0.00"></div>' +
+        '<div class="field"><label>Quantity</label><input id="ciQty" type="number" min="1" step="1" value="1"></div>' +
+      "</div>";
+    KB.openModal({
+      title: "Add custom item",
+      body: body,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: "Add to bill", className: "", onClick: () => {
+            const name = $("#ciName").value.trim();
+            const price = Number($("#ciPrice").value || 0);
+            const qty = Math.max(1, Math.floor(Number($("#ciQty").value || 1)));
+            if (!name) { KB.toast("Enter an item name.", "error"); return; }
+            if (price < 0) { KB.toast("Price cannot be negative.", "error"); return; }
+            S.cart.push({ key: "custom-" + Date.now() + Math.random(), product_id: "", name: name, price: price, qty: qty, unit: "pcs", stock: 0, track_stock: false });
+            KB.closeModal(); renderCart();
+          } },
+      ],
+    });
+  }
+
+  function openCustomerModal() {
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="form-grid">' +
+        '<div class="field span-2"><label>Name</label><input id="cuName" type="text" maxlength="120" placeholder="Customer name"></div>' +
+        '<div class="field"><label>Mobile</label><input id="cuPhone" type="tel" maxlength="20" placeholder="Phone number"></div>' +
+        '<div class="field"><label>Email</label><input id="cuEmail" type="email" maxlength="120" placeholder="Optional"></div>' +
+        '<div class="field span-2"><label>Address</label><textarea id="cuAddress" rows="2" placeholder="Optional"></textarea></div>' +
+      "</div>";
+    KB.openModal({
+      title: "Add customer", body: body,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: "Save customer", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Saving…");
+            try {
+              const data = await KB.api("/api/customers", { method: "POST", body: {
+                name: $("#cuName").value, phone: $("#cuPhone").value,
+                email: $("#cuEmail").value, address: $("#cuAddress").value } });
+              S.customers.push(data.customer);
+              renderCustomerOptions(data.customer.id);
+              KB.closeModal(); KB.toast(data.message, "success");
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  }
+
+  function renderCustomerOptions(selectId) {
+    const select = $("#customerSelect");
+    select.innerHTML = '<option value="">Walk-in customer</option>' + S.customers.map((c) =>
+      '<option value="' + c.id + '">' + KB.esc(c.name) + (c.phone ? " · " + KB.esc(c.phone) : "") + "</option>").join("");
+    if (selectId) { select.value = selectId; S.customerId = selectId; }
+  }
+
+  function openProductModal() {
+    const catOptions = S.categories.map((c) => '<option value="' + KB.esc(c) + '">' + KB.esc(c) + "</option>").join("");
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="form-grid">' +
+        '<div class="field span-2"><label>Product name</label><input id="npName" type="text" maxlength="120"></div>' +
+        '<div class="field"><label>Price</label><input id="npPrice" type="number" min="0" step="0.01" value="0"></div>' +
+        '<div class="field"><label>Category</label><select id="npCategory">' + catOptions + "</select></div>" +
+        '<div class="field"><label>Opening stock</label><input id="npStock" type="number" min="0" step="1" value="0"></div>' +
+        '<div class="field"><label>Unit</label><select id="npUnit"><option>pcs</option><option>kg</option><option>g</option><option>l</option><option>ml</option><option>pack</option><option>box</option><option>dozen</option><option>mtr</option></select></div>' +
+      "</div>";
+    KB.openModal({
+      title: "New product", body: body,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: "Save product", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Saving…");
+            try {
+              const data = await KB.api("/api/products", { method: "POST", body: {
+                name: $("#npName").value, price: $("#npPrice").value, category: $("#npCategory").value,
+                stock: $("#npStock").value, unit: $("#npUnit").value } });
+              const created = await KB.api("/api/products");
+              S.products = created.products.filter((p) => p.active);
+              S.categories = created.categories;
+              KB.closeModal(); renderChips(); renderTiles(); KB.toast(data.message, "success");
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  }
+
+  function openPriceModal(key) {
+    const item = S.cart.find((i) => i.key === key);
+    if (!item) return;
+    const body = document.createElement("div");
+    body.innerHTML = '<div class="field"><label>Unit price for ' + KB.esc(item.name) + "</label>" +
+      '<input id="editPrice" type="number" min="0" step="0.01" value="' + item.price + '"></div>' +
+      '<div class="tiny muted mt-1">Changing the price affects this bill only.</div>';
+    KB.openModal({
+      title: "Change price", body: body, narrow: true,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: "Update", className: "", onClick: () => {
+            const value = Number($("#editPrice").value || 0);
+            if (value < 0) { KB.toast("Price cannot be negative.", "error"); return; }
+            item.price = value; KB.closeModal(); renderCart();
+          } },
+      ],
+    });
+  }
+
+  function applyCoupon() {
+    const code = $("#couponInput").value.trim().toUpperCase();
+    if (!code) { S.coupon = ""; S.couponDiscount = 0; $("#couponStatus").innerHTML = ""; recalc(); return; }
+    const subtotal = S.cart.reduce((sum, i) => sum + i.price * i.qty, 0);
+    KB.api("/api/coupons/validate", { method: "POST", body: { code: code, subtotal: subtotal } })
+      .then((data) => {
+        S.coupon = code;
+        S.couponDiscount = data.discount;
+        $("#couponStatus").innerHTML = '<span class="text-success">' + KB.icon("check") + " " + KB.esc(data.message) + "</span>";
+        recalc();
+      })
+      .catch((err) => {
+        S.coupon = ""; S.couponDiscount = 0;
+        $("#couponStatus").innerHTML = '<span class="text-danger">' + KB.esc(err.message) + "</span>";
+        recalc();
+      });
+  }
+
+  async function createBill() {
+    if (!S.cart.length) { KB.toast("Add at least one product to the bill.", "error"); return; }
+    if (S.method === "cash") {
+      const total = S.totals ? S.totals.total : 0;
+      const received = Number($("#amountReceived").value || 0);
+      if (!received) {
+        const yes = await KB.confirm({
+          title: "No cash entered",
+          message: "You have not entered the cash received. Create the bill with the full amount pending?",
+          confirmText: "Create as unpaid",
+        });
+        if (!yes) return;
+      }
+    }
+    const btn = $("#createBill");
+    const done = KB.busy(btn, "Creating…");
+    S.submitting = true;
+    try {
+      const data = await KB.api("/api/bills", { method: "POST", body: buildPayload(true) });
+      if (data.bill.payment_method === "cfb") {
+        window.location.href = data.payment_url;
+        return;
+      }
+      showSuccess(data.bill);
+    } catch (err) {
+      KB.toast(err.message, "error", 6000);
+    } finally {
+      done(); S.submitting = false;
+    }
+  }
+
+  function showSuccess(bill) {
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="center" style="padding:6px 0 14px">' +
+        '<div class="empty-icon" style="background:var(--success-soft);color:var(--success);width:56px;height:56px;margin:0 auto 10px">' +
+        '<svg class="icon" style="width:26px;height:26px"><use href="#i-check"/></svg></div>' +
+        "<h2>Invoice " + KB.esc(bill.invoice_no) + "</h2>" +
+        '<div class="muted small">' + KB.esc(bill.customer_name) + " · " + KB.money(bill.total) + "</div>" +
+      "</div>" +
+      '<div class="totals" style="max-width:340px;margin:0 auto">' +
+        '<div class="t-row"><span>Subtotal</span><span>' + KB.money(bill.subtotal) + "</span></div>" +
+        (bill.total_discount > 0 ? '<div class="t-row discount"><span>Discount</span><span>-' + KB.money(bill.total_discount) + "</span></div>" : "") +
+        (bill.tax_amount > 0 ? '<div class="t-row muted"><span>' + KB.esc(bill.tax_name) + " " + bill.tax_rate + '%</span><span>' + KB.money(bill.tax_amount) + "</span></div>" : "") +
+        '<div class="grand"><span>Total</span><strong>' + KB.money(bill.total) + "</strong></div>" +
+        (bill.change_due > 0 ? '<div class="t-row"><span>Change due</span><span class="text-success">' + KB.money(bill.change_due) + "</span></div>" : "") +
+        (bill.balance > 0 ? '<div class="t-row"><span>Balance</span><span class="text-warning">' + KB.money(bill.balance) + "</span></div>" : "") +
+      "</div>";
+    KB.openModal({
+      title: "Bill created", body: body,
+      footer: [
+        { label: "New bill", className: "ghost", onClick: () => { KB.closeModal(); resetBill(); } },
+        { label: "Print", className: "ghost", onClick: () => window.open("/bill/" + bill.id + "/print?paper=" + S.paper, "_blank") },
+        { label: "View invoice", className: "", onClick: () => { window.location.href = "/bill/" + bill.id; } },
+      ],
+    });
+  }
+
+  function resetBill() {
+    S.cart = []; S.coupon = ""; S.couponDiscount = 0; S.discountPercent = 0; S.discountAmount = 0;
+    S.customerId = ""; S.totals = null;
+    $("#couponInput").value = ""; $("#couponStatus").innerHTML = "";
+    $("#discountPercent").value = 0; $("#discountAmount").value = 0;
+    $("#amountReceived").value = ""; $("#cashOutcome").innerHTML = ""; $("#billNotes").value = "";
+    $("#customerSelect").value = "";
+    renderCart(); renderTiles();
+  }
+
+  // ---- events
+  document.addEventListener("click", (event) => {
+    const tile = event.target.closest(".tile");
+    if (tile && !tile.disabled) {
+      const product = S.products.find((p) => p.id === tile.dataset.id);
+      if (product) addToCart(product);
+      return;
+    }
+    const chip = event.target.closest(".chip");
+    if (chip && chip.dataset.cat !== undefined) {
+      S.category = chip.dataset.cat; renderChips(); renderTiles(); return;
+    }
+    const method = event.target.closest(".pay-method");
+    if (method) {
+      S.method = method.dataset.method;
+      KB.qsa(".pay-method").forEach((el) => el.classList.toggle("active", el === method));
+      $("#cashPanel").classList.toggle("hide", S.method !== "cash");
+      $("#cfbPanel").classList.toggle("hide", S.method !== "cfb");
+      $("#createLabel").textContent = S.method === "cfb" ? "Create bill & continue to CFB" : "Create bill";
+      return;
+    }
+    const action = event.target.closest("[data-act]");
+    if (action) {
+      const row = action.closest(".cart-item");
+      if (!row) return;
+      const key = row.dataset.key;
+      const item = S.cart.find((i) => i.key === key);
+      if (!item) return;
+      if (action.dataset.act === "inc") setQty(key, item.qty + 1);
+      if (action.dataset.act === "dec") setQty(key, item.qty - 1);
+      if (action.dataset.act === "remove") { S.cart = S.cart.filter((i) => i.key !== key); renderCart(); renderTiles(); }
+      if (action.dataset.act === "edit") {
+        if (!allowPriceEdit) { KB.toast("Price editing is disabled in Settings.", "error"); return; }
+        openPriceModal(key);
+      }
+    }
+  });
+
+  $("#cartList").addEventListener("change", (event) => {
+    if (event.target.dataset.act === "qty") {
+      const row = event.target.closest(".cart-item");
+      setQty(row.dataset.key, event.target.value);
+    }
+  });
+
+  $("#productSearch").addEventListener("input", KB.debounce((event) => {
+    S.search = event.target.value; renderTiles();
+  }, 120));
+
+  $("#customerSelect").addEventListener("change", (event) => { S.customerId = event.target.value; });
+  $("#addCustomerBtn").addEventListener("click", openCustomerModal);
+  $("#addCustomBtn").addEventListener("click", openCustomItem);
+  $("#addProductBtn").addEventListener("click", openProductModal);
+  $("#applyCoupon").addEventListener("click", applyCoupon);
+  $("#couponInput").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } });
+  $("#discountPercent").addEventListener("input", (event) => { S.discountPercent = Number(event.target.value || 0); recalc(); });
+  $("#discountAmount").addEventListener("input", (event) => { S.discountAmount = Number(event.target.value || 0); recalc(); });
+  $("#amountReceived").addEventListener("input", updateCash);
+  $("#exactAmount").addEventListener("click", () => {
+    $("#amountReceived").value = S.totals ? S.totals.total.toFixed(2) : "0";
+    updateCash();
+  });
+  $("#paperSize").addEventListener("change", (event) => { S.paper = event.target.value; });
+  $("#createBill").addEventListener("click", createBill);
+  $("#clearCart").addEventListener("click", async () => {
+    if (!S.cart.length) return;
+    if (await KB.confirm({ title: "Clear bill", message: "Remove all items from the current bill?", confirmText: "Clear", danger: true })) resetBill();
+  });
+  $("#reviewBill").addEventListener("click", () => {
+    $("#cartCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  // ---- boot
+  (async function init() {
+    try {
+      const data = await KB.api("/api/bootstrap");
+      S.settings = data.settings || {};
+      S.products = (data.products || []).filter((p) => p.active);
+      S.customers = data.customers || [];
+      S.categories = data.categories || [];
+      S.paper = (data.settings.default_paper_size || "a4");
+      $("#paperSize").value = S.paper;
+      S.taxEnabled = !!(S.settings.tax && S.settings.tax.enabled);
+      renderChips(); renderTiles(); renderCustomerOptions(); renderTotals();
+    } catch (err) {
+      KB.toast(err.message, "error");
+    }
+  })();
+})();
+</script>
+{% endblock %}

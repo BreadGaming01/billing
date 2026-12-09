@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CFB Sandbox Payment</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<style>
+  body { background: #0b1220; display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 20px; }
+  .cfb-card { width: 100%; max-width: 430px; background: #fff; border-radius: 18px; overflow: hidden; box-shadow: 0 30px 80px -30px rgba(0,0,0,.7); }
+  .cfb-head { background: linear-gradient(135deg, #0b1220, #1e293b); color: #fff; padding: 20px 22px; }
+  .cfb-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: .06em; font-size: 15px; }
+  .cfb-logo { background: #0ea5e9; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 12px; font-weight: 800; flex: 0 0 32px; }
+  .cfb-body { padding: 22px; }
+  .amount { font-size: 2.1rem; font-weight: 800; letter-spacing: -.03em; }
+  .rowline { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed #e5e8f2; font-size: 13.5px; }
+  .rowline span:first-child { color: #64748b; }
+  .rowline strong { text-align: right; }
+</style>
+</head>
+<body>
+<div class="cfb-card">
+  <div class="cfb-head">
+    <div class="cfb-brand"><span class="cfb-logo">CFB</span> CFB PAYMENTS <span class="badge" style="background:#fef3c7;color:#92400e;margin-left:auto;flex:0 0 auto">SANDBOX</span></div>
+    <div style="margin-top:14px;font-size:12px;color:#94a3b8;text-transform:uppercase;letter-spacing:.12em">Pay to merchant</div>
+    <div style="font-size:16px;font-weight:700">{{ shop.name }}</div>
+  </div>
+  <div class="cfb-body">
+    <div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.1em">Amount</div>
+    <div class="amount">{{ '%.2f' | format(txn.amount_brad or 0) }} <span style="font-size:14px;font-weight:600;color:#64748b">BRAD</span></div>
+    <div class="rowline" style="margin-top:12px"><span>Invoice</span><strong>{{ txn.invoice_no }}</strong></div>
+    <div class="rowline"><span>Session</span><strong class="mono" style="font-size:11.5px">{{ txn.session_key }}</strong></div>
+    <div class="rowline"><span>Transaction</span><strong class="mono" style="font-size:11.5px">{{ txn.txn }}</strong></div>
+    <div class="rowline"><span>Reference</span><strong>{{ txn.ref }}</strong></div>
+    <form method="post" action="/sandbox/cfb/action" style="margin-top:18px">
+      <input type="hidden" name="txn" value="{{ txn.txn }}">
+      <div class="field mb-2">
+        <label for="card">CFB card number (test)</label>
+        <input id="card" name="card" type="text" value="4111111111111111" inputmode="numeric" maxlength="19">
+        <div class="hint">Any number works in the sandbox. Numbers ending in 0 are treated as blocked.</div>
+      </div>
+      <button class="btn lg block" name="action" value="confirm" type="submit">Confirm payment of {{ '%.2f' | format(txn.amount_brad or 0) }} BRAD</button>
+      <button class="btn ghost block mt-1" name="action" value="cancel" type="submit">Cancel and return</button>
+    </form>
+    <div class="tiny muted mt-2 center">Local CFB simulator for testing. No real money moves.</div>
+  </div>
+</div>
+</body>
+</html>

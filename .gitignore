@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.data.lock
+backups/*.json
+static/uploads/*
+!static/uploads/.gitkeep
+.DS_Store
+!backups/.gitkeep

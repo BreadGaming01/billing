@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Customers — {{ app_name }}{% endblock %}
+{% block page_title %}Customers{% endblock %}
+{% block page_sub %}Contact details, purchase history and outstanding balances{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-head">
+    <h3>Customer directory</h3>
+    <span class="badge plain neutral" id="count">0</span>
+    <div class="grow"></div>
+    <div class="search-box" style="max-width:280px">
+      <svg class="icon"><use href="#i-search"/></svg>
+      <input type="search" id="search" placeholder="Search name, phone, address…" autocomplete="off">
+    </div>
+    <button class="btn" id="addCustomer" type="button"><svg class="icon"><use href="#i-plus"/></svg>Add customer</button>
+  </div>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>Customer</th><th>Contact</th><th class="num">Bills</th><th class="num">Total spent</th><th class="num">Outstanding</th><th class="right">Actions</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="6" class="muted center" style="padding:26px">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const $ = KB.qs;
+  const state = { customers: [], search: "" };
+
+  function render() {
+    const term = state.search.toLowerCase();
+    const rows = state.customers.filter((c) =>
+      !term || (c.name + " " + c.phone + " " + c.email + " " + c.address).toLowerCase().includes(term));
+    $("#count").textContent = state.customers.length;
+    if (!rows.length) {
+      $("#rows").innerHTML = '<tr><td colspan="6"><div class="empty">' +
+        '<div class="empty-icon"><svg class="icon" style="width:22px;height:22px"><use href="#i-users"/></svg></div>' +
+        "<h3>No customers yet</h3><p>Add customers to track their purchase history.</p>" +
+        '<button class="btn" id="emptyAdd" type="button">Add customer</button></div></td></tr>';
+      const btn = $("#emptyAdd"); if (btn) btn.addEventListener("click", () => openForm());
+      return;
+    }
+    $("#rows").innerHTML = rows.map((c) =>
+      "<tr>" +
+        '<td><div class="row" style="gap:10px"><div class="avatar">' + KB.esc(KB.initials(c.name)) + "</div>" +
+          '<div><div class="cell-title">' + KB.esc(c.name) + '</div><div class="cell-sub">' + KB.esc(c.address || "No address") + "</div></div></div></td>" +
+        '<td><div>' + KB.esc(c.phone || "—") + '</div><div class="cell-sub">' + KB.esc(c.email || "") + "</div></td>" +
+        '<td class="num">' + c.bills + "</td>" +
+        '<td class="num strong">' + KB.money(c.total_spent) + "</td>" +
+        '<td class="num ' + (c.outstanding > 0 ? "text-warning strong" : "muted") + '">' + KB.money(c.outstanding) + "</td>" +
+        '<td><div class="actions">' +
+          '<button class="btn ghost sm" data-view="' + c.id + '">History</button>' +
+          '<button class="btn ghost sm icon-only" data-edit="' + c.id + '" title="Edit">' + KB.icon("edit") + "</button>" +
+          '<button class="btn ghost sm icon-only" data-delete="' + c.id + '" title="Delete">' + KB.icon("trash") + "</button>" +
+        "</div></td>" +
+      "</tr>").join("");
+  }
+
+  function openForm(customer) {
+    const c = customer || {};
+    const body = document.createElement("div");
+    body.innerHTML =
+      '<div class="form-grid">' +
+        '<div class="field span-2"><label>Full name *</label><input id="cName" type="text" maxlength="120" value="' + KB.esc(c.name || "") + '"></div>' +
+        '<div class="field"><label>Mobile number</label><input id="cPhone" type="tel" maxlength="20" value="' + KB.esc(c.phone || "") + '"></div>' +
+        '<div class="field"><label>Email</label><input id="cEmail" type="email" maxlength="120" value="' + KB.esc(c.email || "") + '"></div>' +
+        '<div class="field span-2"><label>Address</label><textarea id="cAddress" rows="2" maxlength="400">' + KB.esc(c.address || "") + "</textarea></div>" +
+        '<div class="field span-2"><label>Notes</label><textarea id="cNotes" rows="2" maxlength="400">' + KB.esc(c.notes || "") + "</textarea></div>" +
+      "</div>";
+    KB.openModal({
+      title: customer ? "Edit customer" : "Add customer", body: body,
+      footer: [
+        { label: "Cancel", className: "ghost" },
+        { label: customer ? "Save changes" : "Save customer", className: "", onClick: async (btn) => {
+            const done = KB.busy(btn, "Saving…");
+            try {
+              const payload = { name: $("#cName").value, phone: $("#cPhone").value,
+                email: $("#cEmail").value, address: $("#cAddress").value, notes: $("#cNotes").value };
+              const data = customer
+                ? await KB.api("/api/customers/" + customer.id, { method: "PUT", body: payload })
+                : await KB.api("/api/customers", { method: "POST", body: payload });
+              KB.closeModal(); KB.toast(data.message, "success"); load();
+            } catch (err) { KB.toast(err.message, "error"); }
+            finally { done(); }
+          } },
+      ],
+    });
+  }
+
+  async function openHistory(id) {
+    try {
+      const data = await KB.api("/api/customers/" + id);
+      const c = data.customer;
+      const bills = data.bills || [];
+      const body = document.createElement("div");
+      body.innerHTML =
+        '<div class="row between mb-2" style="gap:12px;align-items:flex-start">' +
+          '<div class="row" style="gap:12px"><div class="avatar lg">' + KB.esc(KB.initials(c.name)) + "</div>" +
+            "<div><div class=\"strong\" style=\"font-size:15px\">" + KB.esc(c.name) + "</div>" +
+            '<div class="tiny muted">' + KB.esc([c.phone, c.email].filter(Boolean).join(" · ") || "No contact details") + "</div>" +
+            '<div class="tiny muted">' + KB.esc(c.address || "") + "</div></div></div>" +
+          '<div class="right"><div class="tiny muted">Total spent</div><div class="strong">' + KB.money(c.total_spent) + "</div>" +
+            (c.outstanding > 0 ? '<div class="tiny text-warning">Outstanding ' + KB.money(c.outstanding) + "</div>" : "") + "</div>" +
+        "</div>" +
+        '<div class="grid cols-3 mb-2">' +
+          '<div class="card card-pad"><div class="tiny muted">Bills</div><div class="strong">' + c.bills + "</div></div>" +
+          '<div class="card card-pad"><div class="tiny muted">Paid bills</div><div class="strong">' + c.paid_bills + "</div></div>" +
+          '<div class="card card-pad"><div class="tiny muted">Last purchase</div><div class="strong small">' + (c.last_purchase ? KB.esc(new Date(c.last_purchase).toLocaleDateString("en-IN")) : "—") + "</div></div>" +
+        "</div>" +
+        (bills.length ? '<div class="table-wrap"><table class="data" style="min-width:520px"><thead><tr><th>Invoice</th><th>Date</th><th>Method</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody>' +
+          bills.map((b) => "<tr><td class=\"cell-title\">" + KB.esc(b.invoice_no) + "</td>" +
+            '<td class="cell-sub">' + KB.esc(b.created_display) + "</td>" +
+            "<td>" + KB.methodBadge(b.payment_method) + "</td>" +
+            '<td class="num">' + KB.money(b.total) + "</td>" +
+            "<td>" + KB.statusBadge(b.payment_status) + "</td>" +
+            '<td class="right"><a class="link-btn" href="/bill/' + b.id + '">Open</a></td></tr>').join("") +
+          "</tbody></table></div>"
+          : '<div class="empty"><p style="margin:0">No bills recorded for this customer yet.</p></div>');
+      KB.openModal({ title: "Customer history", body: body, wide: true, footer: [{ label: "Close", className: "ghost" }] });
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  async function load() {
+    try {
+      const data = await KB.api("/api/customers");
+      state.customers = data.customers;
+      render();
+    } catch (err) { KB.toast(err.message, "error"); }
+  }
+
+  document.addEventListener("click", async (event) => {
+    const view = event.target.closest("[data-view]");
+    if (view) { openHistory(view.dataset.view); return; }
+    const edit = event.target.closest("[data-edit]");
+    if (edit) { openForm(state.customers.find((c) => c.id === edit.dataset.edit)); return; }
+    const del = event.target.closest("[data-delete]");
+    if (del) {
+      const customer = state.customers.find((c) => c.id === del.dataset.delete);
+      if (!customer) return;
+      if (!(await KB.confirm({ title: "Delete customer", message: "Delete '" + customer.name + "'? Their bills stay in history.", danger: true, confirmText: "Delete" }))) return;
+      try { const data = await KB.api("/api/customers/" + customer.id, { method: "DELETE" }); KB.toast(data.message, "success"); load(); }
+      catch (err) { KB.toast(err.message, "error"); }
+    }
+  });
+
+  $("#addCustomer").addEventListener("click", () => openForm());
+  $("#search").addEventListener("input", KB.debounce((e) => { state.search = e.target.value; render(); }, 140));
+  load();
+})();
+</script>
+{% endblock %}
