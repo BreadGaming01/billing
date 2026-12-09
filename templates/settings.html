@@ -159,10 +159,13 @@
           <label class="check"><input type="checkbox" id="cfbSandbox" {{ 'checked' if settings.cfb.sandbox_mode }}>Sandbox mode (local simulator, no live calls)</label>
         </div>
         <div class="form-grid">
-          <div class="field span-2"><label>CFB Base URL</label><input id="cfbBaseUrl" type="url" maxlength="300" placeholder="https://merchant.cfb.example" value="{{ settings.cfb.base_url }}"></div>
+          <div class="field span-2"><label>CFB Base URL</label>
+            <input id="cfbBaseUrl" type="url" maxlength="300" placeholder="https://merchant.cfb.example" value="{{ settings.cfb.base_url }}">
+            <div class="hint">Base URL of your CFB deployment. Initiate, verify and card endpoints below are resolved against it.</div>
+          </div>
           <div class="field span-2"><label>CFB API key</label>
             <input id="cfbApiKey" type="password" maxlength="300" placeholder="{{ 'Leave blank to keep ' + settings.cfb.api_key_hint if settings.cfb.api_key_set else 'Paste your API key' }}" autocomplete="off">
-            <div class="hint">{% if settings.cfb.api_key_set %}A key is stored ({{ settings.cfb.api_key_hint }}). Leave blank to keep it.{% else %}Stored server-side only; never sent to the browser.{% endif %}</div>
+            <div class="hint">{% if settings.cfb.api_key_set %}A key is stored ({{ settings.cfb.api_key_hint }}). Leave blank to keep it.{% else %}Stored server-side only; never sent to the browser.{% endif %} Sent as <span class="mono">?token=</span> and <span class="mono">X-API-Key</span>.</div>
           </div>
           <div class="field"><label>Initiate endpoint</label><input id="cfbInitiate" type="text" maxlength="200" value="{{ settings.cfb.initiate_endpoint }}"></div>
           <div class="field"><label>Verify endpoint</label><input id="cfbVerify" type="text" maxlength="200" value="{{ settings.cfb.verify_endpoint }}"></div>
@@ -191,6 +194,7 @@
         <hr class="divider">
         <p class="muted">The API key is used only on the server. Payment initiation and verification always run through Flask, and an invoice is marked paid only after the verify endpoint confirms <span class="mono">status: paid</span>, a matching session key and the expected amount.</p>
         <p class="muted">Amounts are charged in <strong>BRAD</strong> using the INR → BRAD rate from General settings.</p>
+        <p class="muted">Both payment options reuse the same session: CFB returns a <span class="mono">payment_url</span>, and that exact URL is used for the redirect and for the QR code.</p>
       </div>
     </div>
   </div>

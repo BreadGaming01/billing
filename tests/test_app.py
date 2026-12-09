@@ -168,6 +168,8 @@ check("brad amount = total (rate 1)", abs(txn.get("amount_brad", 0) - cfb_bill["
 s, d = post(f"/api/cfb/initiate/{cfb_bill['id']}")
 check("duplicate initiate reuses session", d.get("txn", {}).get("session_key") == txn.get("session_key"), d.get("txn"))
 
+page = c.get(f"/payment/cfb/{cfb_bill['id']}")
+check("payment page renders auto QR area", page.status_code == 200 and b'id="qrArea"' in page.data, page.status_code)
 qr = c.get(f"/api/cfb/qr/{cfb_bill['id']}.png")
 check("qr png generated", qr.status_code == 200 and qr.data[:8] == b"\x89PNG\r\n\x1a\n", qr.status_code)
 qr_dl = c.get(f"/api/cfb/qr/{cfb_bill['id']}.png?download=1")

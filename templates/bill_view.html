@@ -196,6 +196,15 @@
     });
   });
 
+  {% if bill.payment_method == 'cfb' and bill.payment_status != 'paid' %}
+  (async () => {
+    try {
+      const data = await KB.api("/api/cfb/status/" + bill.id);
+      if (data.paid) { KB.toast("CFB confirmed this payment — updating invoice.", "success"); setTimeout(() => window.location.reload(), 800); }
+    } catch (err) { /* no session started yet */ }
+  })();
+  {% endif %}
+
   const cancel = document.getElementById("cancelBtn");
   if (cancel) cancel.addEventListener("click", async () => {
     if (!(await KB.confirm({ title: "Cancel bill", message: "Cancel invoice " + bill.invoice_no + "? This cannot be undone.", danger: true, confirmText: "Cancel bill" }))) return;

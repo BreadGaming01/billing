@@ -81,7 +81,7 @@
 
         <div class="pay-option">
           <h3><span class="icon-badge"><svg class="icon"><use href="#i-qr"/></svg></span>Option 2 · Generate CFB QR code</h3>
-          <p class="small muted" style="margin:0">We create the payment on CFB and turn the returned payment URL into a QR code. Scan it with the CFB app to pay.</p>
+          <p class="small muted" style="margin:0">A CFB payment session is created automatically and the returned payment URL is turned into a QR code. Scan it with the CFB app to pay.</p>
           <button class="btn ghost lg" id="genQr" type="button" {{ 'disabled' if bill.payment_status == 'paid' }}>
             <svg class="icon"><use href="#i-qr"/></svg>Generate CFB QR Code
           </button>
@@ -156,12 +156,15 @@
       (type === "error" ? "#991b1b" : "#065f46") + '">' + KB.esc(message) + "</div></div>";
   }
 
-  function markPaid() {
+  function markPaid(refresh) {
     paid = true;
     setStatus("paid", "Paid & verified");
     $("#paidBanner").style.display = "";
     $("#payCard").style.display = "none";
     stopPolling();
+    if (refresh && bill.payment_status !== "paid") {
+      setTimeout(() => { window.location.href = "/payment/cfb/" + bill.id + "?verified=1"; }, 1200);
+    }
   }
 
   function applyTxn(data) {
@@ -179,6 +182,7 @@
     $("#downloadQr").href = "/api/cfb/qr/" + bill.id + ".png?download=1&t=" + stamp;
     $("#openPayLink").href = data.payment_url;
     $("#qrArea").classList.remove("hide");
+    $("#genQr").innerHTML = '<svg class="icon"><use href="#i-qr"/></svg>Refresh QR code';
   }
 
   async function initiate() {
@@ -215,7 +219,7 @@
     try {
       const data = await KB.api("/api/cfb/status/" + bill.id);
       $("#lastChecked").textContent = "Checked " + new Date().toLocaleTimeString("en-IN");
-      if (data.paid) { markPaid(); if (!silent) KB.toast(data.message, "success"); return; }
+      if (data.paid) { markPaid(true); if (!silent) KB.toast(data.message, "success"); return; }
       const status = String(data.status || "pending").toLowerCase();
       if (status === "pending") { setStatus("pending", "Payment pending at CFB"); }
       else if (status === "failed" || status === "cancelled") { setStatus("failed", "Payment " + status); }
@@ -236,22 +240,52 @@
 
   $("#checkStatus").addEventListener("click", () => checkStatus(false));
 
-  // Resume: if a session already exists, offer the QR immediately.
-  if (txn && txn.payment_url && !paid) {
-    applyTxn(txn);
-    showQr(txn);
-    setStatus("pending", "Awaiting payment");
-    startPolling();
+  // The QR code is generated as soon as the bill reaches this page: the session
+  // is created server-side, CFB returns the payment_url and it is encoded as a QR.
+  async function autoStart() {
+    if (paid) return;
+    if (txn && txn.payment_url) {
+      applyTxn(txn);
+      showQr(txn);
+      setStatus("pending", "Awaiting payment");
+      startPolling();
+      return;
+    }
+    starting = true;
+    $("#payViaCfb").disabled = true;
+    $("#genQr").disabled = true;
+    setStatus("pending", "Starting CFB session…");
+    try {
+      const record = await initiate();
+      if (record && record.payment_url) {
+        showQr(record);
+        startPolling();
+        KB.toast("CFB QR code ready — scan it or use Pay via CFB.", "success", 5000);
+      }
+    } catch (err) {
+      setStatus("failed", "CFB not available");
+      showAlert(err.message, "error");
+    } finally {
+      starting = false;
+      if (!paid) {
+        $("#payViaCfb").disabled = false;
+        $("#genQr").disabled = false;
+      }
+    }
   }
 
   // Handle return from CFB (verified server-side by the callback route).
   const params = new URLSearchParams(location.search);
-  if (params.get("verified") === "1") { markPaid(); }
-  else if (params.get("verified") === "0") {
-    showAlert(params.get("msg") || "Payment could not be verified yet. If you have paid, press Check payment status.", "error");
-    setStatus("pending", "Not verified yet");
+  if (paid) {
+    markPaid();
+  } else if (params.get("verified") === "0") {
+    showAlert(params.get("msg") || "Payment is not confirmed yet. This page keeps checking with CFB and updates automatically.", "error");
+    setStatus("pending", "Waiting for CFB confirmation");
+    if (txn && txn.session_key) startPolling();
+    else autoStart();
+  } else {
+    autoStart();
   }
-  if (paid) markPaid();
   window.addEventListener("beforeunload", stopPolling);
 })();
 </script>

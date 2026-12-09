@@ -116,9 +116,11 @@ Both payment options call the same backend flow:
    session, calls `GET {base}/api/pay/initiate?token=…&requiredamount=…&session_key=…&final_url=…`
    with the key also in the `X-API-Key` header, and stores the returned
    `payment_url`, `txn` and `ref` in `cfb_transactions`.
-2. **Pay via CFB** redirects to the exact returned `payment_url`.
-   **Generate CFB QR Code** renders that same URL as a PNG QR code with Python's
-   `qrcode` library, with download and status refresh.
+2. Opening the payment page creates the session automatically: the returned
+   `payment_url` is rendered as a PNG QR code with Python's `qrcode` library, and
+   **Pay via CFB** redirects to that exact same URL. The page then polls the
+   verify endpoint every few seconds, so the invoice flips to paid on its own once
+   CFB confirms the payment.
 3. The customer pays on the CFB page and returns to the callback URL. Callback
    parameters are treated as untrusted: they only identify the session.
 4. `GET /api/cfb/status/<bill_id>` (and the callback) call
