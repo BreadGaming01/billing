@@ -80,7 +80,8 @@ def evaluate(data, code, subtotal):
         return None, money(0), "This coupon has expired."
     minimum = money(coupon.get("min_purchase", 0))
     if subtotal < minimum:
-        return None, money(0), f"Minimum purchase of {minimum} required for this coupon."
+        currency = (data.get("app_settings", {}) or {}).get("currency", "₹")
+        return None, money(0), f"Minimum purchase of {currency}{minimum:,.2f} required for this coupon."
     limit = to_int(coupon.get("usage_limit", 0))
     if limit and to_int(coupon.get("used_count", 0)) >= limit:
         return None, money(0), "This coupon has reached its usage limit."
